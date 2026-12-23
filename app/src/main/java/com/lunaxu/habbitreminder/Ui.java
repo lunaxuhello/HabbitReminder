@@ -42,10 +42,6 @@ abstract class Ui extends Activity {
     root.setBackgroundColor(PAPER);
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);
-      int light =
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-      getWindow().getInsetsController().setSystemBarsAppearance(light, light);
       root.setOnApplyWindowInsetsListener(
           (v, i) -> {
             Insets in =
