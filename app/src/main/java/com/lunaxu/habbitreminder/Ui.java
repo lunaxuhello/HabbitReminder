@@ -356,6 +356,31 @@ abstract class Ui extends Activity {
     return t;
   }
 
+  void filters(
+      LinearLayout parent, String[] labels, int selected, java.util.function.IntConsumer choose) {
+    LinearLayout bar = put(parent, row());
+
+    for (int i = 0; i < labels.length; i++) {
+      int index = i;
+      boolean active = selected == i;
+      TextView t =
+          add(
+              bar,
+              weight(center(labels[i], 15, active ? ACCENT : MUTED), active ? 600 : 450),
+              W,
+              W,
+              0);
+      pad(t, largeText() ? 12 : 18, 9);
+      t.setMinHeight(dp(41));
+      if (active) {
+        t.setBackground(shape(WASH, 25, 0));
+        t.setTextColor(INK);
+      }
+      t.setSelected(active);
+      tap(t, 15, () -> choose.accept(index));
+    }
+  }
+
   TextView chip(String title, boolean selected, Runnable onTap) {
     TextView t = weight(center(title, 14, selected ? ACCENT : MUTED), selected ? 600 : 450);
     t.setBackground(shape(selected ? ACCENT : SOFT, 22, 0));

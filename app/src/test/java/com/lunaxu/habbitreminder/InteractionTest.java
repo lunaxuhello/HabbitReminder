@@ -27,7 +27,7 @@ public class InteractionTest {
     r = TestData.reset(app);
   }
 
-  private static View named(View v, String label) {
+  static View named(View v, String label) {
     if (label.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription()))
       return v;
     if (v instanceof TextView t && t.getText().toString().equals(label)) return v;
@@ -40,14 +40,14 @@ public class InteractionTest {
     return null;
   }
 
-  private static void click(View root, String label) {
+  static void click(View root, String label) {
     View v = named(root, label);
     assertNotNull(label, v);
     while (!v.isClickable() && v.getParent() instanceof View p) v = p;
     assertTrue("Could not click " + label, v.isClickable() && v.isEnabled() && v.performClick());
   }
 
-  private View dialog() {
+  static View dialog() {
     Dialog d = ShadowDialog.getLatestDialog();
     assertNotNull(d);
     assertTrue(d.isShowing());
@@ -144,7 +144,7 @@ public class InteractionTest {
     r.reset(Habit.template(1));
     r.reset(Habit.template(3));
     MainActivity m = Robolectric.buildActivity(MainActivity.class).setup().get();
-    click(m.root, "习惯");
+    click(m.root, "管理");
     click(m.root, "搜索习惯");
     m.search.setText("睡前阅读");
     assertNotNull(named(m.root, "睡前阅读"));

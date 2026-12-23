@@ -122,6 +122,7 @@ final class Reminders {
   }
 
   void restore(boolean clockChanged) {
+    new ChainTimer(this).sync();
     long now = System.currentTimeMillis();
     for (Habit h : db.all()) {
       if (!h.enabled) continue;

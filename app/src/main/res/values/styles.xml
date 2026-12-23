@@ -19,5 +19,5 @@
         <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
         <item name="android:windowExitAnimation">@anim/sheet_exit</item>
     </style>
-    <string name="app_name">habbitReminder</string>
+    <string name="app_name">KeepIt</string>
 </resources>

@@ -11,6 +11,7 @@ final class Store extends SQLiteOpenHelper {
   record Entry(long id, long slot, String name, int icon, int status, String note, long stamp) {}
 
   private static Store instance;
+  final ChainStore chains = new ChainStore(this);
   long revision;
 
   static synchronized Store get(Context c) {
@@ -19,7 +20,7 @@ final class Store extends SQLiteOpenHelper {
   }
 
   private Store(Context c) {
-    super(c, "habits.db", null, 1);
+    super(c, "habits.db", null, 2);
   }
 
   @Override
@@ -33,10 +34,13 @@ final class Store extends SQLiteOpenHelper {
         "CREATE TABLE log(id INTEGER,slot INTEGER,name TEXT,icon INTEGER,status INTEGER,"
             + "note TEXT,stamp INTEGER,PRIMARY KEY(id,slot))");
     db.execSQL("CREATE INDEX timeline ON log(slot)");
+    ChainStore.create(db);
   }
 
   @Override
-  public void onUpgrade(SQLiteDatabase db, int old, int current) {}
+  public void onUpgrade(SQLiteDatabase db, int old, int current) {
+    if (old < 2) ChainStore.create(db);
+  }
 
   void save(Habit h) {
     revision++;

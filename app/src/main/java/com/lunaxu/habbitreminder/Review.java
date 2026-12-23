@@ -12,6 +12,7 @@ import java.util.*;
 final class Review {
   private final MainActivity m;
   LocalDate date, weekEnd;
+  boolean chains;
   private int limit = 24;
 
   Review(MainActivity m) {
@@ -27,12 +28,14 @@ final class Review {
   }
 
   void save(Bundle out) {
+    out.putBoolean("reviewChains", chains);
     if (date != null) out.putLong("review", date.toEpochDay());
     if (weekEnd != null) out.putLong("weekEnd", weekEnd.toEpochDay());
     out.putInt("limit", limit);
   }
 
   void restore(Bundle in) {
+    chains = in.getBoolean("reviewChains");
     if (in.containsKey("review")) date = LocalDate.ofEpochDay(in.getLong("review"));
     if (in.containsKey("weekEnd")) weekEnd = LocalDate.ofEpochDay(in.getLong("weekEnd"));
     limit = in.getInt("limit", 24);
@@ -50,14 +53,57 @@ final class Review {
   }
 
   void draw() {
+    m.filters(
+        m.body,
+        new String[] {"习惯打卡", "链条专注"},
+        chains ? 1 : 0,
+        index -> {
+          if (chains == (index == 1)) return;
+          chains = index == 1;
+          limit = 24;
+          m.positions[2] = 0;
+          m.render();
+          m.reveal(m.body, 4);
+        });
+    m.space(m.body, 17);
     LocalDate end = weekEnd != null ? weekEnd : m.today;
     long todayEnd = Habit.key(m.today.plusDays(1), 0);
-    Map<Long, Integer> dates = m.db.completedPerDay(0, todayEnd);
+    Map<Long, Integer> dates =
+        chains ? m.db.chains.minutesPerDay() : m.db.completedPerDay(0, todayEnd);
     int total = 0;
     for (int n : dates.values()) total += n;
     int[] counts = new int[7];
     for (int i = 0; i < 7; i++)
       counts[i] = dates.getOrDefault(end.minusDays(6 - i).toEpochDay(), 0);
+    if (chains) {
+      int best = 0, links = 0;
+      for (Chain c : m.db.chains.all()) {
+        best = Math.max(best, c.stats().best());
+        links += c.stats().links();
+      }
+      SummaryCards.draw(
+          m, new String[] {"累计接环", "专注分钟", "最长连胜"}, new int[] {links, total, best}, -1, null);
+      chart(end, counts);
+      heading("链条记录");
+      List<Chain.Event> events = m.db.chains.history(0, date, limit + 1);
+      if (events.isEmpty())
+        m.empty(
+            R.drawable.empty_cat,
+            date == null ? "还没有链条记录" : "这天没有链条记录",
+            date == null ? "完成一次专注，就能在这里看到第一环。" : "点上方其他日期查看。",
+            date == null ? "去链条" : null,
+            date == null ? () -> m.go(1) : null);
+      else
+        ChainHistory.list(
+            m,
+            events,
+            limit,
+            () -> {
+              limit += 30;
+              m.refresh(false);
+            });
+      return;
+    }
     long first = date == null ? 0 : Habit.key(date, 0);
     List<Store.Entry> history =
         m.db.history(first, date == null ? todayEnd : first + 1440, limit + 1);
@@ -74,12 +120,25 @@ final class Review {
         new int[] {total, dates.size(), streak},
         -1,
         null);
+    chart(end, counts);
+    heading("打卡记录");
+    if (history.isEmpty()) {
+      m.empty(
+          R.drawable.empty_cat,
+          date == null ? "还没有打卡记录" : "这天没有记录",
+          date == null ? "完成第一次打卡后，就能在这里看到变化。" : "点上方其他日期查看。",
+          date == null ? "去习惯" : null,
+          date == null ? () -> m.go(0) : null);
+    } else list(history);
+  }
+
+  private void chart(LocalDate end, int[] counts) {
     m.space(m.body, 14);
     LinearLayout chart = m.list(m.body);
     m.inset(chart, 0, 18, 0, 4);
     LinearLayout head = m.put(chart, m.row());
     m.pad(head, 1, 0);
-    m.add(head, m.bold(m.text("打卡次数", 16, m.INK)), 0, W, 1);
+    m.add(head, m.bold(m.text(chains ? "专注分钟" : "打卡次数", 16, m.INK)), 0, W, 1);
     DateTimeFormatter fmt = DateTimeFormatter.ofPattern("M.d");
     m.add(
         head, m.text(end.minusDays(6).format(fmt) + " – " + end.format(fmt), 13, m.MUTED), W, W, 0);
@@ -117,7 +176,8 @@ final class Review {
               13,
               selected ? m.ACCENT : m.MUTED));
       cell.setSelected(selected);
-      cell.setContentDescription(dateText(day) + "，完成 " + counts[i] + " 次");
+      cell.setContentDescription(
+          dateText(day) + (chains ? "，专注 " + counts[i] + " 分钟" : "，完成 " + counts[i] + " 次"));
       m.tap(
           cell,
           () -> {
@@ -125,7 +185,10 @@ final class Review {
             m.refresh(false);
           });
     }
-    LinearLayout title = m.section(m.body, date == null ? "打卡记录" : dateText(date) + "的记录");
+  }
+
+  private void heading(String name) {
+    LinearLayout title = m.section(m.body, date == null ? name : dateText(date) + "的记录");
     if (date != null)
       m.add(
           title,
@@ -138,14 +201,6 @@ final class Review {
           W,
           W,
           0);
-    if (history.isEmpty()) {
-      m.empty(
-          R.drawable.empty_cat,
-          date == null ? "还没有打卡记录" : "这天没有记录",
-          date == null ? "完成第一次打卡后，就能在这里看到变化。" : "点上方其他日期查看。",
-          date == null ? "去今天" : null,
-          date == null ? () -> m.go(0) : null);
-    } else list(history);
   }
 
   void list(List<Store.Entry> entries) {

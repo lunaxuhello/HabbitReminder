@@ -8,6 +8,8 @@ final class TestData {
     Reminders r = new Reminders(app);
     r.db.getWritableDatabase().delete("habits", null, null);
     r.db.getWritableDatabase().delete("log", null, null);
+    for (String table : new String[] {"chain_session", "chain_events", "chain_rules", "chains"})
+      r.db.getWritableDatabase().delete(table, null, null);
     r.prefs.edit().clear().commit();
     return r;
   }

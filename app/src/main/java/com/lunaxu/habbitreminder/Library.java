@@ -16,27 +16,7 @@ final class Library {
   void draw() {
     if (!m.searching) {
       String[] labels = {"全部", "已暂停", "模板"};
-      LinearLayout bar = m.put(m.body, m.row());
-
-      for (int i = 0; i < labels.length; i++) {
-        int index = i;
-        boolean active = m.filter == i;
-        TextView t =
-            m.add(
-                bar,
-                m.weight(m.center(labels[i], 15, active ? m.ACCENT : m.MUTED), active ? 600 : 450),
-                W,
-                W,
-                0);
-        m.pad(t, m.largeText() ? 12 : 18, 9);
-        t.setMinHeight(m.dp(41));
-        if (active) {
-          t.setBackground(m.shape(m.WASH, 25, 0));
-          t.setTextColor(m.INK);
-        }
-        t.setSelected(active);
-        m.tap(t, 15, () -> m.selectFilter(index));
-      }
+      m.filters(m.body, labels, m.filter, m::selectFilter);
       m.space(m.body, 17);
     }
     if (!m.searching && m.filter == 2) {
@@ -178,7 +158,7 @@ final class Library {
       item.setContentDescription("使用" + h.name + "模板，" + time + "，" + h.method());
     }
     if (count == 0) {
-      if (m.tab == 0 || m.habits.stream().noneMatch(m::matches))
+      if (!m.library || m.habits.stream().noneMatch(m::matches))
         m.empty(R.drawable.empty_cat, "没有找到匹配项", "换个名称试试，或直接创建。", "新建习惯", () -> m.edit(0, -1));
       else m.hint(m.body, "没有匹配的模板");
     }

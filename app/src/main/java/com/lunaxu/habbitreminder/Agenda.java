@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.List;
 
 /** The agenda is derived from real time slots. A search never changes the day's progress. */
-final class TodayPage {
+final class Agenda {
   private final MainActivity m;
   private final LocalDate day;
   private final boolean today;
@@ -21,7 +21,7 @@ final class TodayPage {
       finished = new ArrayList<>(),
       skipped = new ArrayList<>();
 
-  TodayPage(MainActivity m) {
+  Agenda(MainActivity m) {
     this.m = m;
     day = m.selected;
     today = day.equals(m.today);
@@ -102,7 +102,7 @@ final class TodayPage {
             today ? "今天没有安排" : "这一天没有安排",
             today ? "可以休息一下，或给自己安排一件小事。" : "试试其他日期，或调整习惯的重复时间。",
             "查看我的习惯",
-            () -> m.go(1));
+            m::manageHabits);
       return;
     }
     if (hasCards && m.statusFilter != 0) {

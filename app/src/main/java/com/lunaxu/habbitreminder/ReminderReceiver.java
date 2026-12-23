@@ -8,6 +8,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
     Reminders r = new Reminders(c);
     String action = intent.getAction();
     if (action == null) return;
+    if (ChainTimer.TICK.equals(action) || ChainTimer.BACKUP.equals(action)) {
+      new ChainTimer(r).sync();
+      return;
+    }
     Habit h = r.db.find(intent.getLongExtra("id", -1));
     long slot = intent.getLongExtra("slot", -1);
     switch (action) {

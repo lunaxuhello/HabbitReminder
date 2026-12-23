@@ -1,0 +1,197 @@
+package com.lunaxu.habbitreminder;
+
+import static com.lunaxu.habbitreminder.InteractionTest.*;
+import static org.junit.Assert.*;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.view.*;
+import android.widget.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
+public class ChainInteractionTest {
+  private Application app;
+  private Reminders r;
+  private ChainStore store;
+
+  @Before
+  public void setup() {
+    app = RuntimeEnvironment.getApplication();
+    r = TestData.reset(app);
+    store = r.db.chains;
+  }
+
+  private MainActivity home() {
+    return Robolectric.buildActivity(MainActivity.class).setup().get();
+  }
+
+  private ChainActivity page(long id) {
+    return Robolectric.buildActivity(ChainActivity.class, ChainActivity.intent(app, id))
+        .setup()
+        .get();
+  }
+
+  @Test
+  public void mergedNavigationAndEditorKeepTheOptionalStepsOutOfTheWay() {
+    MainActivity home = home();
+    assertEquals("KeepIt", home.getString(R.string.app_name));
+    assertNull(named(home.nav, "今天"));
+    assertNull(named(home.nav, "今日"));
+    click(home.root, "管理");
+    click(home.root, "模板");
+    click(home.root, "返回习惯");
+    assertFalse(home.library);
+    click(home.nav, "链条");
+    assertNotNull(named(home.root, "从第一环开始"));
+    click(home.nav, "新建链条");
+    Intent create = Shadows.shadowOf(home).getNextStartedActivity();
+    assertEquals(ChainEditorActivity.class.getName(), create.getComponent().getClassName());
+    var controller = Robolectric.buildActivity(ChainEditorActivity.class, create).setup();
+    ChainEditorActivity editor = controller.get();
+    assertTrue(named(editor.root, "点击开始").isSelected());
+    assertNull(named(editor.root, "预约时限"));
+    assertEquals(View.GONE, named(editor.root, "仪式动作").getVisibility());
+    click(editor.root, "创建链条");
+    assertTrue(store.all().isEmpty());
+    editor.name.setText("晨读");
+    click(editor.root, "拍照开始");
+    click(editor.root, "专注时长");
+    click(dialog(), "45");
+    click(dialog(), "完成");
+    click(editor.root, "预约链");
+    click(editor.root, "开始仪式");
+    ((EditText) named(editor.root, "仪式动作")).setText("开灯");
+    controller.recreate();
+    editor = controller.get();
+    assertTrue(named(editor.root, "拍照开始").isSelected());
+    click(editor.root, "返回");
+    click(dialog(), "取消");
+    click(editor.root, "创建链条");
+    Chain c = store.all().get(0);
+    assertEquals(new Chain.Plan("晨读", 6, "", 45, "开灯", 15, true), c.plan());
+    assertNull(store.session());
+    home.refresh(false);
+    click(home.body, "拍照开始 晨读");
+    click(dialog(), "去拍照");
+    Intent open = Shadows.shadowOf(home).getNextStartedActivity();
+    assertEquals(CaptureActivity.class.getName(), open.getComponent().getClassName());
+    assertNull(store.session());
+    Shadows.shadowOf(app).denyPermissions(Manifest.permission.CAMERA);
+    CaptureActivity camera = Robolectric.buildActivity(CaptureActivity.class, open).setup().get();
+    click(camera.root, "返回");
+    assertTrue(camera.isFinishing());
+    assertNull(store.session());
+  }
+
+  @Test
+  public void oneTapFocusCanPauseOnlyByPrecedentAndCanBeRecovered() {
+    long id = store.save(0, Chain.example(1));
+    MainActivity m = home();
+    click(m.nav, "链条");
+    click(m.body, "开始专注 沉浸阅读");
+    assertEquals(id, store.session().chainId());
+    assertFalse(store.session().booking());
+    ChainActivity screen = page(id);
+    click(screen.root, "遇到干扰");
+    ((EditText) named(dialog(), "新情况")).setText("急事");
+    click(dialog(), "立为判例并暂停");
+    click(dialog(), "取消");
+    assertFalse(store.session().paused());
+    click(screen.root, "遇到干扰");
+    ((EditText) named(dialog(), "新情况")).setText("急事");
+    click(dialog(), "立为判例并暂停");
+    click(dialog(), "永久允许");
+    assertTrue(store.session().paused());
+    assertEquals(1, store.rules(id, false).size());
+    click(screen.root, "返回");
+    MainActivity fresh = home();
+    click(fresh.root, "判例暂停");
+    assertEquals(id, Shadows.shadowOf(fresh).getNextStartedActivity().getLongExtra("id", 0));
+    screen = page(id);
+    click(screen.root, "继续专注");
+    assertFalse(store.session().paused());
+    click(screen.root, "遇到干扰");
+    click(dialog(), "急事");
+    assertTrue(store.session().paused());
+    click(screen.root, "断开主链");
+    click(dialog(), "确认断链");
+    assertNull(store.session());
+    assertEquals(1, store.find(id).stats().breaks());
+    assertEquals(1, store.rules(id, false).size());
+    assertNull(Shadows.shadowOf(r.nm).getNotification(ChainTimer.RUNNING));
+    assertNull(Shadows.shadowOf(r.nm).getNotification(ChainTimer.ALERT));
+  }
+
+  @Test
+  public void timerRequiresConfirmationAndBookmarkSurvivesRotation() {
+    long id = store.save(0, Chain.example(1));
+    Chain.Moment now = Chain.Moment.now(app);
+    Chain.Moment old = new Chain.Moment(now.wall() - 1500000, 0, now.boot() - 1);
+    assertTrue(store.start(store.find(id), false, 0, old, ""));
+    new ChainTimer(r).sync();
+    assertNotNull(Shadows.shadowOf(r.nm).getNotification(ChainTimer.ALERT));
+    var controller =
+        Robolectric.buildActivity(ChainActivity.class, ChainActivity.intent(app, id)).setup();
+    assertEquals(0, store.find(id).stats().streak());
+    ((EditText) named(controller.get().root, "下一步")).setText("从第 37 页继续");
+    controller.recreate();
+    click(controller.get().root, "确认完成  ·  接上 #1");
+    assertEquals(1, store.find(id).stats().streak());
+    assertEquals("从第 37 页继续", store.find(id).next());
+    assertNull(Shadows.shadowOf(r.nm).getNotification(ChainTimer.ALERT));
+    assertNotNull(named(controller.get().root, "从第 37 页继续"));
+    MainActivity m = home();
+    click(m.nav, "回顾");
+    click(m.root, "链条专注");
+    assertNotNull(named(m.body, "专注分钟，25"));
+    assertNotNull(named(m.nav, "新建链条"));
+    assertTrue(m.db.history(0, Long.MAX_VALUE).isEmpty());
+    click(m.body, "沉浸阅读");
+    click(dialog(), "查看链条");
+    assertEquals(id, Shadows.shadowOf(m).getNextStartedActivity().getLongExtra("id", 0));
+  }
+
+  @Test
+  public void archiveSearchAndRestoreKeepTheChain() {
+    long id = store.save(0, Chain.example(0));
+    ChainActivity details = page(id);
+    click(details.root, "更多操作");
+    click(dialog(), "归档链条");
+    assertTrue(store.find(id).archived());
+    MainActivity m = home();
+    click(m.nav, "链条");
+    click(m.body, "已归档");
+    assertNotNull(named(m.body, "深度工作"));
+    click(m.root, "搜索链条");
+    m.search.setText("消息");
+    assertNotNull(named(m.body, "深度工作"));
+    m.search.setText("其他");
+    assertNull(named(m.body, "深度工作"));
+    click(m.root, "退出搜索");
+    click(m.body, "深度工作");
+    ChainActivity archived = page(id);
+    click(archived.root, "恢复链条");
+    assertFalse(store.find(id).archived());
+    assertNotNull(named(archived.root, "开始专注  ·  45 分钟"));
+  }
+
+  @Test
+  public void optInBookingCanBeKeptWithoutASecondCommitment() {
+    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 15, false));
+    ChainActivity page = page(id);
+    click(page.root, "预约  ·  15 分钟内开始");
+    assertTrue(store.session().booking());
+    assertNotNull(Shadows.shadowOf(r.nm).getNotification(ChainTimer.RUNNING));
+    click(page.root, "开始专注  ·  25 分钟");
+    assertFalse(store.session().booking());
+    assertEquals(1, store.find(id).stats().reserved());
+    assertEquals(0, store.find(id).stats().links());
+    assertNotNull(named(page.root, "遇到干扰"));
+  }
+}

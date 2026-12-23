@@ -119,12 +119,15 @@ final class Preferences {
             m.sheet(
                 "数据与隐私",
                 box -> {
-                  m.hint(box, "习惯、题图和日记保存在手机上。应用不申请联网权限，也不会上传你的记录。");
+                  m.hint(box, "习惯、题图、日记和链条都保存在手机上。KeepIt 不申请联网权限。");
+                  m.hint(box, "拍照开始只保存带时间水印的照片，不获取位置。仅在你主动分享时将照片交给所选应用。");
                   m.hint(box, "语音搜索由设备的语音服务提供，可能需要联网。手写只检查笔画，不存储笔迹。");
                   m.hint(box, "删除习惯会保留历史记录。清除应用数据或卸载后，所有本地记录将被删除。");
                 }));
     m.space(m.body, 18);
-    m.put(m.body, m.center("habbitReminder  ·  1.1.1", 12, m.MUTED));
+    m.put(
+        m.body,
+        m.center(m.getString(R.string.app_name) + "  ·  " + BuildConfig.VERSION_NAME, 12, m.MUTED));
   }
 
   private void heading(String text) {
