@@ -142,9 +142,8 @@ final class Habit {
   }
 
   String schedule() {
-    StringJoiner s = new StringJoiner("、");
-    for (int t : times) s.add(clock(t));
-    return s + " · " + repeat();
+    if (times.size() > 1) return repeat() + " · " + times.size() + " 次";
+    return clock(times.first()) + " · " + repeat();
   }
 
   long next(long from, long afterSlot, ZoneId zone, java.util.function.LongPredicate resolved) {
@@ -153,7 +152,6 @@ final class Habit {
       if (!on(day)) continue;
       for (int t : times) {
         long k = key(day, t);
-        // A spring-forward gap can move a wall time past the next valid slot.
         if (k > afterSlot && millis(k, zone) >= from && !resolved.test(k)) return k;
       }
     }
