@@ -117,6 +117,37 @@ public class AppTest {
   }
 
   @Test
+  public void snoozeReplaysSameLevelAndIsBounded() {
+    Habit h = Habit.template(0);
+    h.move(Habit.key(LocalDate.now(), 540), r.zone);
+    r.db.save(h);
+    for (int i = 0; i < 3; i++) {
+      long start = h.trigger;
+      r.tick(h, start);
+      assertEquals(1, h.stage);
+      assertTrue(r.snoozeAt(h, h.slot, start));
+      assertEquals(0, h.stage);
+      assertEquals(start + 300000L, h.trigger);
+      assertNull(Shadows.shadowOf(r.nm).getNotification((int) h.id));
+    }
+    assertFalse(r.snoozeAt(h, h.slot, h.trigger));
+  }
+
+  @Test
+  public void quietHoursPreventAlarmAndFullscreen() {
+    Habit h = Habit.template(3);
+    h.alarm = true;
+    h.retries = 0;
+    h.move(Habit.key(LocalDate.now(), 1380), r.zone);
+    r.db.save(h);
+    r.prefs.edit().putBoolean("quiet", true).apply();
+    r.tick(h, h.trigger);
+    Notification n = Shadows.shadowOf(r.nm).getNotification((int) h.id);
+    assertEquals(Reminders.SILENT, n.getChannelId());
+    assertNull(n.fullScreenIntent);
+  }
+
+  @Test
   public void completedAndSkippedSlotsAreIndependent() {
     Habit h = Habit.template(0);
     r.reset(h);

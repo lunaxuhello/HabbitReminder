@@ -163,8 +163,11 @@ final class Reminders {
   }
 
   boolean snooze(Habit h, long slot) {
+    return snoozeAt(h, slot, System.currentTimeMillis());
+  }
+
+  boolean snoozeAt(Habit h, long slot, long now) {
     if (h == null || !h.enabled || h.slot != slot || h.snoozes >= 3) return false;
-    long now = System.currentTimeMillis();
     long later = now + prefs.getInt("delay", 5) * 60000L;
     if (now < Habit.millis(slot, zone) || later >= h.expires(zone)) return false;
     h.snoozes++;
