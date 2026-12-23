@@ -4,6 +4,7 @@ import static com.lunaxu.habbitreminder.Ui.*;
 
 import android.view.*;
 import android.widget.*;
+import androidx.core.view.ViewCompat;
 import java.util.*;
 
 final class ChainPage {
@@ -98,9 +99,8 @@ final class ChainPage {
     m.space(row, 12);
     if (c.archived()) m.add(row, m.chevron(), 22, 22, 0);
     else {
-      int icon =
-          active ? R.drawable.ic_timer : p.camera() ? R.drawable.ic_camera : R.drawable.ic_play;
-      String label = active ? "返回计时" : p.camera() ? "拍照开始" : "开始专注";
+      int icon = active ? R.drawable.ic_timer : R.drawable.ic_play;
+      String label = active ? "返回计时" : "开始专注";
       ImageView start =
           m.add(
               row,
@@ -117,6 +117,21 @@ final class ChainPage {
       m.pad(start, 13, 13);
       start.setBackground(m.shape(active ? m.WASH : m.ACCENT, 25, 0));
       start.setColorFilter(active ? m.INK : m.ON_ACCENT);
+      if (!active) {
+        // The list always starts by a tap. Holding the play button is the shutter shortcut.
+        start.setOnLongClickListener(
+            v -> {
+              ChainActivity.begin(m, c, 0, true);
+              return true;
+            });
+        ViewCompat.addAccessibilityAction(
+            start,
+            "拍照开始",
+            (view, command) -> {
+              ChainActivity.begin(m, c, 0, true);
+              return true;
+            });
+      }
     }
     m.tap(row, () -> ChainActivity.open(m, c.id()));
   }
@@ -163,7 +178,7 @@ final class ChainPage {
               box,
               R.drawable.ic_camera,
               "快门也能开始计时",
-              "选择「拍照开始」，按下快门就开始专注。带时间水印的照片可以直接分享。",
+              "点播放键直接开始；进入链条后点「拍照开始」，或在列表长按播放键，按下快门就开始专注。带时间水印的照片可以直接分享。",
               null,
               null);
           ui.option(

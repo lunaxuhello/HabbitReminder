@@ -17,7 +17,7 @@ public class ChainStoreTest {
   ChainStore store;
   long id;
   final long time = System.currentTimeMillis();
-  Plan plan = new Plan("写作", 5, "写两页", 25, "", 15, false);
+  Plan plan = new Plan("写作", 5, "写两页", 25, "", 15);
 
   @Before
   public void init() {
@@ -124,18 +124,29 @@ public class ChainStoreTest {
   }
 
   @Test
-  public void photoIsPartOfTheSameCommitmentAndSurvivesABreak() {
-    Plan photo = new Plan("自习", 1, "", 1, "", 0, true);
+  public void everyChainCanStartByTapOrByPhotoAndLegacyRowsKeepBoth() {
     Chain old = chain();
-    assertEquals(id, store.save(id, photo));
+    assertEquals(id, store.save(id, new Plan("自习", 1, "", 1, "", 0)));
     assertFalse(store.start(old, false, 0, at(0), ""));
     assertFalse(store.start(chain(), true, 0, at(0), ""));
-    assertFalse(store.start(chain(), false, 0, at(0), ""));
+    assertFalse(store.start(chain(), true, 0, at(0), "test.jpg"));
+    // A tap start needs no photo.
+    assertTrue(store.start(chain(), false, 0, at(0), ""));
+    assertEquals("", store.session().photo());
+    assertTrue(store.finish(store.session(), false, at(900), ""));
+    // Rows written when the start method still existed can use either gesture too.
+    SQLiteDatabase sql =
+        Store.get(RuntimeEnvironment.getApplication()).getWritableDatabase();
+    sql.execSQL("UPDATE chains SET camera=1 WHERE id=" + id);
+    assertEquals(new Plan("自习", 1, "", 1, "", 0), chain().plan());
     assertTrue(store.start(chain(), false, 0, at(1000), "test.jpg"));
     assertEquals("test.jpg", store.session().photo());
     assertEquals(55000, store.session().remaining(at(6000)));
     assertTrue(store.finish(store.session(), false, at(8000), ""));
     assertEquals("test.jpg", store.history(id, null, 1).get(0).photo());
+    assertTrue(store.start(chain(), false, 0, at(9000), ""));
+    assertEquals("", store.session().photo());
+    assertTrue(store.finish(store.session(), false, at(96000), ""));
     assertFalse(store.deleteArchived(id, new ArrayList<>()));
     assertTrue(store.archive(id, true));
     assertFalse(store.start(chain(), false, 0, at(10000), "picture.jpg"));

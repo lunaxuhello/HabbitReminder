@@ -18,6 +18,8 @@ final class ChainStore {
   }
 
   static void create(SQLiteDatabase sql) {
+    // "camera" was the v2 start-mode choice. It stays in the table so existing installations
+    // upgrade without a migration, but every chain now supports both tap and shutter starts.
     sql.execSQL(
         "CREATE TABLE chains(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,icon INTEGER,"
             + "goal TEXT,minutes INTEGER,ritual TEXT,windowMinutes INTEGER,camera INTEGER,"
@@ -84,8 +86,7 @@ final class ChainStore {
             c.getString(3),
             c.getInt(4),
             c.getString(5),
-            c.getInt(6),
-            c.getInt(7) != 0),
+            c.getInt(6)),
         c.getInt(8) != 0,
         c.getString(9),
         new Stats(
@@ -123,7 +124,6 @@ final class ChainStore {
     v.put("minutes", plan.minutes());
     v.put("ritual", plan.ritual());
     v.put("windowMinutes", plan.window());
-    v.put("camera", plan.camera());
     if (id == 0) {
       long created = sql().insertOrThrow("chains", null, v);
       db.revision++;
@@ -201,8 +201,8 @@ final class ChainStore {
         () -> {
           if (!expected.equals(find(expected.id())) || expected.archived()) return false;
           Plan plan = expected.plan();
-          if (booking && plan.window() == 0 || (!booking && plan.camera()) != !photo.isEmpty())
-            return false;
+          // A tap start has no photo and a shutter start carries one; both work for every chain.
+          if (booking && (plan.window() == 0 || !photo.isEmpty())) return false;
           Session old = session();
           if (old == null) {
             if (reservationId != 0) return false;

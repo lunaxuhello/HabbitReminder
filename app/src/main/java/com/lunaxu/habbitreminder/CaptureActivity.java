@@ -48,7 +48,7 @@ public final class CaptureActivity extends Ui implements LifecycleOwner {
     lifecycle.setCurrentState(Lifecycle.State.CREATED);
     chain = db.chains.find(getIntent().getLongExtra("id", 0));
     bookingId = getIntent().getLongExtra("booking", 0);
-    if (chain == null || chain.archived() || !chain.plan().camera()) {
+    if (chain == null || chain.archived()) {
       finish();
       return;
     }

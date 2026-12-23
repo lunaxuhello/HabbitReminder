@@ -32,7 +32,7 @@ public class ChainPhotoTest {
   public void setup() {
     app = RuntimeEnvironment.getApplication();
     r = TestData.reset(app);
-    long id = r.db.chains.save(0, new Chain.Plan("图书馆自习", 1, "不公开的目标", 25, "私密仪式", 0, true));
+    long id = r.db.chains.save(0, new Chain.Plan("图书馆自习", 1, "不公开的目标", 25, "私密仪式", 0));
     chain = r.db.chains.find(id);
   }
 

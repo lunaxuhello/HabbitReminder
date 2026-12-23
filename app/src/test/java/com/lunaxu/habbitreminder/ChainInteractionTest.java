@@ -6,6 +6,7 @@ import static org.junit.Assert.*;
 import android.Manifest;
 import android.app.*;
 import android.content.*;
+import android.database.sqlite.SQLiteDatabase;
 import android.view.*;
 import android.widget.*;
 import org.junit.*;
@@ -38,7 +39,7 @@ public class ChainInteractionTest {
   }
 
   @Test
-  public void mergedNavigationAndEditorKeepTheOptionalStepsOutOfTheWay() {
+  public void editorHasNoStartMethodAndEveryChainOffersTapAndPhotoStarts() {
     MainActivity home = home();
     assertEquals("KeepIt", home.getString(R.string.app_name));
     assertNull(named(home.nav, "今天"));
@@ -54,13 +55,14 @@ public class ChainInteractionTest {
     assertEquals(ChainEditorActivity.class.getName(), create.getComponent().getClassName());
     var controller = Robolectric.buildActivity(ChainEditorActivity.class, create).setup();
     ChainEditorActivity editor = controller.get();
-    assertTrue(named(editor.root, "点击开始").isSelected());
+    assertNull(named(editor.root, "开始方式"));
+    assertNull(named(editor.root, "点击开始"));
+    assertNull(named(editor.root, "拍照开始"));
     assertNull(named(editor.root, "预约时限"));
     assertEquals(View.GONE, named(editor.root, "仪式动作").getVisibility());
     click(editor.root, "创建链条");
     assertTrue(store.all().isEmpty());
     editor.name.setText("晨读");
-    click(editor.root, "拍照开始");
     click(editor.root, "专注时长");
     click(dialog(), "45");
     click(dialog(), "完成");
@@ -69,24 +71,72 @@ public class ChainInteractionTest {
     ((EditText) named(editor.root, "仪式动作")).setText("开灯");
     controller.recreate();
     editor = controller.get();
-    assertTrue(named(editor.root, "拍照开始").isSelected());
+    assertNull(named(editor.root, "开始方式"));
+    assertEquals("开灯", ((EditText) named(editor.root, "仪式动作")).getText().toString());
     click(editor.root, "返回");
     click(dialog(), "取消");
     click(editor.root, "创建链条");
     Chain c = store.all().get(0);
-    assertEquals(new Chain.Plan("晨读", 6, "", 45, "开灯", 15, true), c.plan());
+    assertEquals(new Chain.Plan("晨读", 6, "", 45, "开灯", 15), c.plan());
     assertNull(store.session());
     home.refresh(false);
-    click(home.body, "拍照开始 晨读");
+    View play = named(home.body, "开始专注 晨读");
+    assertNotNull(play);
+    assertTrue(play instanceof ImageView);
+    assertEquals(
+        R.drawable.ic_play,
+        Shadows.shadowOf(((ImageView) play).getDrawable()).getCreatedFromResId());
+    click(home.body, "开始专注 晨读");
+    click(dialog(), "开始专注");
+    assertEquals(c.id(), store.session().chainId());
+    assertEquals("", store.session().photo());
+    assertEquals(
+        ChainActivity.class.getName(),
+        Shadows.shadowOf(home).getNextStartedActivity().getComponent().getClassName());
+    assertTrue(store.finish(store.session(), false, Chain.Moment.now(app), ""));
+    ChainActivity detail = page(c.id());
+    assertNotNull(named(detail.root, "开始专注  ·  45 分钟"));
+    assertNotNull(named(detail.root, "拍照开始"));
+    click(detail.root, "拍照开始");
     click(dialog(), "去拍照");
-    Intent open = Shadows.shadowOf(home).getNextStartedActivity();
+    Intent open = Shadows.shadowOf(detail).getNextStartedActivity();
     assertEquals(CaptureActivity.class.getName(), open.getComponent().getClassName());
     assertNull(store.session());
     Shadows.shadowOf(app).denyPermissions(Manifest.permission.CAMERA);
     CaptureActivity camera = Robolectric.buildActivity(CaptureActivity.class, open).setup().get();
+    assertFalse(camera.isFinishing());
     click(camera.root, "返回");
     assertTrue(camera.isFinishing());
     assertNull(store.session());
+  }
+
+  @Test
+  public void listAlwaysShowsThePlayTriangleAndHoldingItStartsWithTheCamera() {
+    long tapOnly = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 0));
+    long photoOnly = store.save(0, new Chain.Plan("写作", 5, "", 15, "", 0));
+    SQLiteDatabase sql = Store.get(app).getWritableDatabase();
+    sql.execSQL("UPDATE chains SET camera=0 WHERE id=" + tapOnly);
+    sql.execSQL("UPDATE chains SET camera=1 WHERE id=" + photoOnly);
+    MainActivity m = home();
+    click(m.nav, "链条");
+    for (String name : new String[] {"自习", "写作"}) {
+      View start = named(m.body, "开始专注 " + name);
+      assertNotNull(name, start);
+      assertTrue(start instanceof ImageView);
+      assertEquals(
+          R.drawable.ic_play,
+          Shadows.shadowOf(((ImageView) start).getDrawable()).getCreatedFromResId());
+      assertTrue(start.performLongClick());
+      Intent capture = Shadows.shadowOf(m).getNextStartedActivity();
+      assertNotNull(name, capture);
+      assertEquals(CaptureActivity.class.getName(), capture.getComponent().getClassName());
+      assertNull(store.session());
+    }
+    // The chain previously saved as photo-only now also accepts an ordinary tap start.
+    click(m.body, "开始专注 写作");
+    assertNotNull(store.session());
+    assertEquals(photoOnly, store.session().chainId());
+    assertEquals("", store.session().photo());
   }
 
   @Test
@@ -183,7 +233,7 @@ public class ChainInteractionTest {
 
   @Test
   public void optInBookingCanBeKeptWithoutASecondCommitment() {
-    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 15, false));
+    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 15));
     ChainActivity page = page(id);
     click(page.root, "预约  ·  15 分钟内开始");
     assertTrue(store.session().booking());
@@ -193,5 +243,23 @@ public class ChainInteractionTest {
     assertEquals(1, store.find(id).stats().reserved());
     assertEquals(0, store.find(id).stats().links());
     assertNotNull(named(page.root, "遇到干扰"));
+  }
+
+  @Test
+  public void aReservationCanAlsoBeKeptByTheShutter() {
+    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 15));
+    ChainActivity page = page(id);
+    click(page.root, "预约  ·  15 分钟内开始");
+    Chain.Session held = store.session();
+    assertTrue(held.booking());
+    click(page.root, "拍照开始");
+    Intent capture = Shadows.shadowOf(page).getNextStartedActivity();
+    assertEquals(CaptureActivity.class.getName(), capture.getComponent().getClassName());
+    assertEquals(id, capture.getLongExtra("id", 0));
+    assertEquals(held.id(), capture.getLongExtra("booking", 0));
+    assertTrue(store.start(store.find(id), false, held.id(), Chain.Moment.now(app), "photo.jpg"));
+    assertEquals(1, store.find(id).stats().reserved());
+    assertFalse(store.session().booking());
+    assertEquals("photo.jpg", store.session().photo());
   }
 }

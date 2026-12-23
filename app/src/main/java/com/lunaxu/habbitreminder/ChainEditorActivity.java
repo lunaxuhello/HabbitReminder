@@ -1,7 +1,6 @@
 package com.lunaxu.habbitreminder;
 
 import android.content.*;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
@@ -10,10 +9,10 @@ public final class ChainEditorActivity extends FormActivity {
   private long id;
   private Chain.Plan original;
   private int icon, minutes, window;
-  private boolean camera, committed;
+  private boolean committed;
   private EditText goal, ritual;
   private Switch booking, ceremony;
-  private LinearLayout timeBox, startBox, windowBox;
+  private LinearLayout timeBox, windowBox;
   private TextView problem;
 
   static Intent intent(Context context, long id, int template) {
@@ -37,7 +36,6 @@ public final class ChainEditorActivity extends FormActivity {
         state != null && state.getSerializable("draft") instanceof Chain.Plan p ? p : original;
     icon = draft.icon();
     minutes = draft.minutes();
-    camera = draft.camera();
     window = state != null ? state.getInt("window", 15) : draft.window() > 0 ? draft.window() : 15;
     handleBack(this::leave);
     LinearLayout top = header(id == 0 ? "新建链条" : "编辑链条", this::leave);
@@ -49,10 +47,6 @@ public final class ChainEditorActivity extends FormActivity {
     space(body, 6);
     timeBox = list(body);
     duration();
-    section(body, "开始方式");
-    space(body, 7);
-    startBox = list(body);
-    startOptions();
 
     section(body, "可选设置");
     ceremony =
@@ -113,40 +107,6 @@ public final class ChainEditorActivity extends FormActivity {
                 }));
   }
 
-  private void startOptions() {
-    startBox.removeAllViews();
-    LinearLayout bar = put(startBox, row());
-    for (boolean photo : new boolean[] {false, true}) {
-      if (photo) space(bar, 10);
-      boolean chosen = photo == camera;
-      TextView button =
-          add(
-              bar,
-              chip(
-                  photo ? "拍照开始" : "点击开始",
-                  chosen,
-                  () -> {
-                    if (camera != photo) {
-                      camera = photo;
-                      startOptions();
-                    }
-                  }),
-              0,
-              W,
-              1);
-      button.setMinHeight(dp(49));
-      if (!largeText() && widthDp() >= 350) {
-        Drawable glyph = getDrawable(photo ? R.drawable.ic_camera : R.drawable.ic_play).mutate();
-        glyph.setBounds(0, 0, dp(19), dp(19));
-        glyph.setTint(chosen ? ON_ACCENT : INK);
-        button.setCompoundDrawablesRelative(glyph, null, null, null);
-        button.setCompoundDrawablePadding(dp(5));
-        pad(button, 17, 8);
-      }
-    }
-    hint(startBox, camera ? "快门启动计时，照片自动加上时间水印。" : "轻点一次就开始计时，完成一次接上一环。");
-  }
-
   private void reservation() {
     windowBox.removeAllViews();
     if (booking.isChecked())
@@ -174,8 +134,7 @@ public final class ChainEditorActivity extends FormActivity {
         goal.getText().toString().trim(),
         minutes,
         ceremony.isChecked() ? ritual.getText().toString().trim() : "",
-        booking.isChecked() ? window : 0,
-        camera);
+        booking.isChecked() ? window : 0);
   }
 
   private void clearProblem() {

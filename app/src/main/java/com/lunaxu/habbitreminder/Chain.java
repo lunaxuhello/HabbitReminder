@@ -10,8 +10,8 @@ import java.util.Locale;
 record Chain(long id, Plan plan, boolean archived, String next, Stats stats) {
   static final int LINK = 1, BREAK = 2, KEPT = 3, MISSED = 4, EXCUSED = 5;
 
-  record Plan(
-      String name, int icon, String goal, int minutes, String ritual, int window, boolean camera)
+  /** Every chain can be started by a tap or by the camera shutter. */
+  record Plan(String name, int icon, String goal, int minutes, String ritual, int window)
       implements Serializable {
     boolean valid() {
       return !name.trim().isEmpty()
@@ -109,10 +109,10 @@ record Chain(long id, Plan plan, boolean archived, String next, Stats stats) {
 
   static Plan example(int i) {
     return switch (i) {
-      case 0 -> new Plan("深度工作", 13, "关掉消息，只做一件事。", 45, "", 0, false);
-      case 1 -> new Plan("沉浸阅读", 1, "从上次折角的那一页开始。", 25, "", 0, false);
-      case 2 -> new Plan("动笔写作", 5, "先写一段，暂时不修改。", 15, "", 0, false);
-      default -> new Plan("", 6, "", 25, "", 0, false);
+      case 0 -> new Plan("深度工作", 13, "关掉消息，只做一件事。", 45, "", 0);
+      case 1 -> new Plan("沉浸阅读", 1, "从上次折角的那一页开始。", 25, "", 0);
+      case 2 -> new Plan("动笔写作", 5, "先写一段，暂时不修改。", 15, "", 0);
+      default -> new Plan("", 6, "", 25, "", 0);
     };
   }
 }

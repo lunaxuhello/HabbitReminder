@@ -32,6 +32,11 @@ public final class ChainActivity extends Ui {
 
   /** Both the list shortcut and the detail screen enter through the same commitment. */
   static void begin(Ui ui, Chain chain, long bookingId) {
+    begin(ui, chain, bookingId, false);
+  }
+
+  /** A shutter start opens the camera first; the timer starts only once the photo is saved. */
+  static void begin(Ui ui, Chain chain, long bookingId, boolean photo) {
     Session other = ui.db.chains.session();
     if (other != null && other.id() != bookingId) {
       if (other.chainId() == chain.id()) open(ui, chain.id());
@@ -40,8 +45,7 @@ public final class ChainActivity extends Ui {
     }
     Runnable start =
         () -> {
-          if (chain.plan().camera())
-            ui.startActivity(CaptureActivity.intent(ui, chain.id(), bookingId));
+          if (photo) ui.startActivity(CaptureActivity.intent(ui, chain.id(), bookingId));
           else if (ui.db.chains.start(chain, false, bookingId, Moment.now(ui), "")) {
             ui.feedback();
             new ChainTimer(ui.r).sync();
@@ -50,7 +54,7 @@ public final class ChainActivity extends Ui {
           } else ui.message("状态已更新，请重新查看", null, null);
         };
     if (chain.plan().ritual().isEmpty()) start.run();
-    else ui.confirm("开始仪式", chain.plan().ritual(), chain.plan().camera() ? "去拍照" : "开始专注", start);
+    else ui.confirm("开始仪式", chain.plan().ritual(), photo ? "去拍照" : "开始专注", start);
   }
 
   @Override
@@ -166,10 +170,6 @@ public final class ChainActivity extends Ui {
     if (visible && left > 0 && !active.paused()) handler.postDelayed(pulse, (left - 1) % 1000 + 1);
   }
 
-  private String startText() {
-    return chain.plan().camera() ? "拍照开始" : "开始专注";
-  }
-
   private void details() {
     Plan p = chain.plan();
     Stats stats = chain.stats();
@@ -219,9 +219,11 @@ public final class ChainActivity extends Ui {
     space(body, 18);
     if (chain.archived()) put(body, primary("恢复链条", () -> archive(false)));
     else {
-      put(body, primary(startText() + "  ·  " + p.minutes() + " 分钟", () -> begin(this, chain, 0)));
+      put(body, primary("开始专注  ·  " + p.minutes() + " 分钟", () -> begin(this, chain, 0)));
+      space(body, 3);
+      put(body, action("拍照开始", () -> begin(this, chain, 0, true)));
       if (p.window() > 0) {
-        space(body, 5);
+        space(body, 2);
         put(body, action("预约  ·  " + p.window() + " 分钟内开始", this::reserve));
       }
     }
@@ -421,8 +423,8 @@ public final class ChainActivity extends Ui {
     if (booking && !expired) {
       put(
           foot,
-          primary(
-              startText() + "  ·  " + p.minutes() + " 分钟", () -> begin(this, chain, active.id())));
+          primary("开始专注  ·  " + p.minutes() + " 分钟", () -> begin(this, chain, active.id())));
+      put(foot, action("拍照开始", () -> begin(this, chain, active.id(), true)));
     } else if (active.paused()) {
       put(foot, primary("继续专注", () -> changed(db.chains.resume(active, Moment.now(this)))));
     } else if (expired && !booking) {
