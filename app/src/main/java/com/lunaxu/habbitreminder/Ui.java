@@ -298,7 +298,8 @@ abstract class Ui extends Activity {
 
   void permission() {
     if (Build.VERSION.SDK_INT >= 33
-        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0
+        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED
         && (!r.prefs.getBoolean("asked", false)
             || shouldShowRequestPermissionRationale(
                 android.Manifest.permission.POST_NOTIFICATIONS))) {
