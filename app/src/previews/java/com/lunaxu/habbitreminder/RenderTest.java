@@ -100,6 +100,86 @@ public class RenderTest {
     }
   }
 
+  private void chainScreens() throws Exception {
+    MainActivity a = main(1);
+    save(a, "chain-empty");
+    ChainStore store = a.db.chains;
+    long writing = store.save(0, Chain.example(2));
+    long reading = store.save(0, new Chain.Plan("图书馆自习", 1, "读完这一章，整理笔记。", 25, "", 0, false));
+    long work = store.save(0, Chain.example(0));
+    long[] ids = {writing, work, reading};
+    long at = System.currentTimeMillis() - 6 * 86400000L;
+    for (int i = 0; i < 6; i++) {
+      for (long id : ids) {
+        if (id == writing && i % 2 == 0) continue;
+        Chain chain = store.find(id);
+        Assert.assertTrue(store.start(chain, false, 0, new Chain.Moment(at, 0, 1), ""));
+        long duration = chain.plan().minutes() * 60000L;
+        at += duration;
+        Assert.assertTrue(
+            store.finish(
+                store.session(),
+                true,
+                new Chain.Moment(at, duration, 1),
+                id == reading && i == 5 ? "从第 37 页继续" : ""));
+      }
+      at += 80000000L;
+    }
+    store.save(reading, new Chain.Plan("图书馆自习", 1, "读完这一章，整理笔记。", 25, "", 0, true));
+    save(main(1), "chains");
+    save(
+        Robolectric.buildActivity(
+                ChainEditorActivity.class, ChainEditorActivity.intent(a, reading, -1))
+            .setup()
+            .get(),
+        "chain-editor");
+    save(
+        Robolectric.buildActivity(ChainActivity.class, ChainActivity.intent(a, reading))
+            .setup()
+            .get(),
+        "chain-detail");
+    MainActivity review = main(2);
+    review.review.chains = true;
+    review.render();
+    save(review, "chain-review");
+    Chain.Moment now = Chain.Moment.now(a);
+    Assert.assertTrue(
+        store.start(store.find(work), false, 0, new Chain.Moment(now.wall() - 906000, 0, -1), ""));
+    ChainActivity focus =
+        Robolectric.buildActivity(ChainActivity.class, ChainActivity.intent(a, work)).setup().get();
+    save(focus, "focus");
+    save(main(0), "timer-bar");
+    Assert.assertTrue(select(focus.root, "遇到干扰"));
+    Dialog d = ShadowDialog.getLatestDialog();
+    save(focus, "interruption", ((ViewGroup) d.findViewById(android.R.id.content)).getChildAt(0));
+    d.dismiss();
+    Assert.assertTrue(store.finish(store.session(), false, now, ""));
+  }
+
+  @Test
+  public void chains() throws Exception {
+    chainScreens();
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w390dp-h844dp-night-xhdpi")
+  public void darkChains() throws Exception {
+    key = "dark-";
+    chainScreens();
+  }
+
+  @Test
+  @Config(qualifiers = "zh-rCN-w320dp-h640dp-xhdpi")
+  public void largeChains() throws Exception {
+    RuntimeEnvironment.setFontScale(1.5f);
+    key = "large-";
+    try {
+      chainScreens();
+    } finally {
+      RuntimeEnvironment.setFontScale(1f);
+    }
+  }
+
   @Test
   public void draw() throws Exception {
     MainActivity a = main(0);
@@ -109,7 +189,9 @@ public class RenderTest {
     MainActivity empty = main(0);
     empty.filterToday(3);
     save(empty, "empty");
-    save(main(1), "library");
+    MainActivity library = main(0);
+    library.manageHabits();
+    save(library, "library");
     save(main(2), "review");
     save(main(3), "settings");
     EditorActivity e = Robolectric.buildActivity(EditorActivity.class).setup().get();
@@ -159,7 +241,9 @@ public class RenderTest {
     MainActivity empty = main(0);
     empty.filterToday(3);
     save(empty, "empty");
-    save(main(1), "library");
+    MainActivity library = main(0);
+    library.manageHabits();
+    save(library, "library");
     save(main(2), "review");
     save(main(3), "settings");
     save(Robolectric.buildActivity(EditorActivity.class).setup().get(), "editor");
@@ -180,7 +264,9 @@ public class RenderTest {
     MainActivity empty = main(0);
     empty.filterToday(3);
     save(empty, "empty");
-    save(main(1), "library");
+    MainActivity library = main(0);
+    library.manageHabits();
+    save(library, "library");
     save(main(2), "review");
     save(main(3), "settings");
     save(Robolectric.buildActivity(EditorActivity.class).setup().get(), "editor");

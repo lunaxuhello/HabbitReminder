@@ -5,9 +5,7 @@ import android.content.*;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
-import android.text.InputType;
 import android.view.*;
-import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.io.*;
 import java.time.*;
@@ -15,17 +13,16 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 
-public final class EditorActivity extends Ui {
+public final class EditorActivity extends FormActivity {
   Habit h;
   String original, typed = "";
   private List<Object> initial;
-  EditText name, prompt, answer;
+  EditText prompt, answer;
   private final ArrayList<String> choices = new ArrayList<>();
   private final ArrayList<EditText> inputs = new ArrayList<>();
   private final ArrayList<ImageView> radios = new ArrayList<>();
   int choice;
   LinearLayout timeBox, modeBox, details, photoBox, choiceBox, levels;
-  ImageView icon;
   TextView problem;
   boolean importing, expanded, committed;
 
@@ -72,32 +69,7 @@ public final class EditorActivity extends Ui {
     LinearLayout top = header(id == 0 ? "新建习惯" : "编辑习惯", this::leave);
     add(top, action("预览", this::preview), W, W, 0);
 
-    space(body, 8);
-    LinearLayout title = put(body, row());
-    pad(title, 1, 10);
-    FrameLayout avatar = add(title, new FrameLayout(this), 54, 54, 0);
-    icon = badge(h.icon);
-    pad(icon, 12, 12);
-    avatar.addView(icon, dp(52), dp(52));
-    ImageView pen = icon(R.drawable.ic_pen_line, ON_ACCENT, 4);
-    pen.setBackground(shape(ACCENT, 20, PANEL));
-    avatar.addView(pen, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.END | Gravity.BOTTOM));
-    avatar.setContentDescription("选择习惯图标");
-    tap(avatar, 28, this::icons);
-    space(title, 6);
-    name = add(title, field(h.name, "输入习惯名称", 48, true), 0, W, 1);
-    name.setTextSize(21);
-    weight(name, 600);
-    name.setBackground(null);
-    pad(name, 6, 10);
-    name.setContentDescription("习惯名称");
-    name.setOnEditorActionListener(
-        (v, action, event) -> {
-          hideInput();
-          body.requestFocus();
-          return true;
-        });
-
+    titleInput("习惯", h.name, h.icon, choice -> h.icon = choice);
     LinearLayout schedule = section(body, "时间安排");
     TextView plus = add(schedule, action("添加时间", () -> pick(-1)), W, W, 0);
     plus.setMinHeight(dp(36));
@@ -195,32 +167,6 @@ public final class EditorActivity extends Ui {
     if (!committed && !initial.equals(Draft.values(h))) {
       confirm("放弃这次修改？", "还没有保存，离开后这些更改会丢失。", "放弃修改", true, this::finish);
     } else finish();
-  }
-
-  private void icons() {
-    sheet(
-        "选择图标",
-        panel -> {
-          for (int i = 0; i < Habit.ICONS.length; i += 4) {
-            LinearLayout line = put(panel, row());
-            for (int k = i; k < i + 4; k++) {
-              int index = k;
-              FrameLayout cell = add(line, new FrameLayout(this), 0, 66, 1);
-              ImageView symbol = badge(k);
-              cell.addView(symbol, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
-              if (h.icon == k) cell.setBackground(shape(WASH, 18, 0));
-              cell.setSelected(h.icon == k);
-              cell.setContentDescription(Habit.NAMES[k]);
-              tap(
-                  cell,
-                  () -> {
-                    h.icon = index;
-                    setBadge(icon, index);
-                    closeSheet();
-                  });
-            }
-          }
-        });
   }
 
   private void days() {
@@ -514,58 +460,15 @@ public final class EditorActivity extends Ui {
   }
 
   private void duration() {
-    sheet(
+    chooseMinutes(
         "专注时长",
-        box -> {
-          LinearLayout l = put(box, row());
-          EditText e = add(l, field("" + h.duration, "1 至 120", 3, true), 0, W, 1);
-          e.setInputType(InputType.TYPE_CLASS_NUMBER);
-          space(l, 10);
-          add(l, text("分钟", 16, INK), W, W, 0);
-          space(box, 12);
-          LinearLayout shortcuts = put(box, row());
-          for (int n : new int[] {2, 5, 15, 25}) {
-            if (n != 2) space(shortcuts, 7);
-            add(
-                shortcuts,
-                chip(
-                    "" + n,
-                    false,
-                    () -> {
-                      e.setText(String.format(Locale.ROOT, "%d", n));
-                      e.setSelection(e.length());
-                    }),
-                0,
-                W,
-                1);
-          }
-          space(box, 20);
-          Runnable done =
-              () -> {
-                int value;
-                try {
-                  value = Integer.parseInt(e.getText().toString());
-                } catch (NumberFormatException ex) {
-                  value = 0;
-                }
-                if (value < 1 || value > 120) {
-                  e.setError("请输入 1 至 120 分钟");
-                  return;
-                }
-                h.duration = value;
-                remember();
-                closeSheet();
-                modes();
-              };
-          put(box, primary("完成", done));
-          e.setOnEditorActionListener(
-              (v, i, event) -> {
-                if (i == EditorInfo.IME_ACTION_DONE) {
-                  done.run();
-                  return true;
-                }
-                return false;
-              });
+        h.duration,
+        120,
+        new int[] {2, 5, 15, 25},
+        value -> {
+          h.duration = value;
+          remember();
+          modes();
         });
   }
 

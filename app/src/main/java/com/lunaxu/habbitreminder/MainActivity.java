@@ -12,17 +12,21 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 public final class MainActivity extends Ui {
-  static final String[] TABS = {"今天", "习惯", "回顾", "设置"};
+  static final String[] TABS = {"习惯", "链条", "回顾", "设置"};
   static final int[] NAV = {
-    R.drawable.ic_house,
     R.drawable.ic_layout_grid,
+    R.drawable.ic_link,
     R.drawable.ic_chart_column,
     R.drawable.ic_settings
   };
-  static final int EDIT = 101, CHECK = 102, VOICE = 103;
+  static final int EDIT = 101, CHECK = 102, VOICE = 103, CHAIN = 104;
   int tab, filter;
+  boolean library, archived;
+  private LinearLayout timerBar;
+  private TextView timerValue;
+  private Chain.Session active;
   LocalDate selected = LocalDate.now(), today = selected;
-  final int[] positions = new int[4];
+  final int[] positions = new int[5];
   List<Habit> habits;
   LinearLayout page, top, nav;
   final Review review = new Review(this);
@@ -48,16 +52,20 @@ public final class MainActivity extends Ui {
           // Notifications can be answered outside this activity. Avoid replacing the page on every
           // tick.
           if (revision != db.revision || System.currentTimeMillis() >= nextTimer) refresh(false);
-          handler.postDelayed(this, 5000);
+          tickSession();
+          handler.postDelayed(this, active == null ? 5000 : 1000);
         }
       };
 
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    if (state == null && getIntent().getBooleanExtra("chains", false)) tab = 1;
     if (state != null) {
       statusFilter = state.getInt("statusFilter");
       tab = state.getInt("tab");
+      library = state.getBoolean("library");
+      archived = state.getBoolean("archived");
       filter = state.getInt("filter");
       selected = LocalDate.ofEpochDay(state.getLong("day", today.toEpochDay()));
       searching = state.getBoolean("searching");
@@ -65,10 +73,12 @@ public final class MainActivity extends Ui {
       showDone = state.getBoolean("showDone", true);
       showSkipped = state.getBoolean("showSkipped");
       int[] saved = state.getIntArray("positions");
-      if (saved != null) System.arraycopy(saved, 0, positions, 0, positions.length);
+      if (saved != null)
+        System.arraycopy(saved, 0, positions, 0, Math.min(saved.length, positions.length));
       review.restore(state);
     }
     page = add(base, column(), F, 0, 1);
+    timerBar = put(base, row());
     nav = put(base, row());
     nav.setBackgroundColor(PAPER);
     pad(nav, 8, 7);
@@ -78,10 +88,12 @@ public final class MainActivity extends Ui {
   @Override
   protected void onSaveInstanceState(Bundle out) {
     super.onSaveInstanceState(out);
-    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
+    if (!searching && scroll != null) positions[positionIndex()] = scroll.getScrollY();
     out.putIntArray("positions", positions);
     out.putInt("statusFilter", statusFilter);
     out.putInt("tab", tab);
+    out.putBoolean("library", library);
+    out.putBoolean("archived", archived);
     out.putInt("filter", filter);
     out.putLong("day", selected.toEpochDay());
     out.putBoolean("searching", searching);
@@ -129,13 +141,13 @@ public final class MainActivity extends Ui {
       resultId = 0;
     }
     handler.removeCallbacks(update);
-    handler.postDelayed(update, 5000);
+    handler.postDelayed(update, active == null ? 5000 : 1000);
   }
 
   @Override
   protected void onPause() {
     handler.removeCallbacks(update);
-    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
+    if (!searching && scroll != null) positions[positionIndex()] = scroll.getScrollY();
     super.onPause();
   }
 
@@ -147,12 +159,13 @@ public final class MainActivity extends Ui {
 
   void go(int i) {
     if (tab == i && !searching && scroll != null) {
-      if (tab == 0 && statusFilter != 0) filterToday(0);
+      if (tab == 0 && library) showLibrary(false);
+      else if (tab == 0 && statusFilter != 0) filterToday(0);
       else if (tab == 0 && !selected.equals(today)) select(today);
       else scroll.smoothScrollTo(0, 0);
       return;
     }
-    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
+    if (!searching && scroll != null) positions[positionIndex()] = scroll.getScrollY();
     searching = false;
     query = "";
     hideInput();
@@ -160,6 +173,31 @@ public final class MainActivity extends Ui {
     tab = i;
     render();
     reveal(page, 6);
+  }
+
+  private int positionIndex() {
+    return tab == 0 && library ? 4 : tab;
+  }
+
+  void manageHabits() {
+    filter = 0;
+    positions[4] = 0;
+    showLibrary(true);
+  }
+
+  private void showLibrary(boolean show) {
+    if (scroll != null && !searching) positions[positionIndex()] = scroll.getScrollY();
+    searching = false;
+    query = "";
+    hideInput();
+    dismissSnack(false);
+    library = show;
+    render();
+    reveal(page, 6);
+  }
+
+  void newChain(int template) {
+    startActivityForResult(ChainEditorActivity.intent(this, 0, template), CHAIN);
   }
 
   void edit(long id, int template) {
@@ -243,12 +281,9 @@ public final class MainActivity extends Ui {
 
   void templates() {
     filter = 2;
-    positions[1] = 0;
-    if (tab == 1) {
-      refresh(true);
-      return;
-    }
-    go(1);
+    positions[4] = 0;
+    if (library) refresh(true);
+    else showLibrary(true);
   }
 
   void render() {
@@ -260,13 +295,14 @@ public final class MainActivity extends Ui {
     if (searching) searchBar();
     else toolbar();
     content(page);
-    if (!searching && tab == 0 && statusFilter != 0) handleBack(() -> filterToday(0));
+    if (!searching && tab == 0 && library) handleBack(() -> showLibrary(false));
+    else if (!searching && tab == 0 && statusFilter != 0) handleBack(() -> filterToday(0));
     else if (!searching && tab == 0 && !selected.equals(today)) handleBack(() -> select(today));
     else if (searching) handleBack(() -> toggleSearch(false));
     else if (tab != 0) handleBack(() -> go(0));
     else handleBack(null);
     renderPage();
-    if (!searching) restorePosition(positions[tab]);
+    if (!searching) restorePosition(positions[positionIndex()]);
     navigation();
   }
 
@@ -281,7 +317,7 @@ public final class MainActivity extends Ui {
 
   void refresh(boolean reset) {
     int y = reset ? 0 : scroll.getScrollY();
-    if (!searching) positions[tab] = y;
+    if (!searching) positions[positionIndex()] = y;
     body.removeAllViews();
     renderPage();
     if (reset) scroll.scrollTo(0, 0);
@@ -293,29 +329,64 @@ public final class MainActivity extends Ui {
     nextTimer = Long.MAX_VALUE;
     habits = db.all();
     revision = db.revision;
+    sessionBar();
+    scroll.setFillViewport(false);
     switch (tab) {
-      case 0 -> new TodayPage(this).draw();
-      case 1 -> new Library(this).draw();
+      case 0 -> {
+        if (library) new Library(this).draw();
+        else new Agenda(this).draw();
+      }
+      case 1 -> new ChainPage(this).draw();
       case 2 -> review.draw();
       case 3 -> new Preferences(this).draw();
     }
   }
 
+  private void sessionBar() {
+    active = db.chains.session();
+    timerBar.removeAllViews();
+    timerBar.setVisibility(active == null ? View.GONE : View.VISIBLE);
+    if (active == null) return;
+    Chain chain = db.chains.find(active.chainId());
+    pad(timerBar, gutter(), 3);
+    LinearLayout bar = add(timerBar, row(), F, W, 0);
+    surface(bar, 18);
+    bar.setMinimumHeight(dp(54));
+    pad(bar, 13, 8);
+    add(bar, icon(R.drawable.ic_timer, INK, 0), 21, 21, 0);
+    space(bar, 10);
+    add(bar, bold(line(chain.plan().name(), 15, INK)), 0, W, 1);
+    space(bar, 8);
+    timerValue = add(bar, weight(text("", 14, INK), 550), W, W, 0);
+    space(bar, 5);
+    add(bar, chevron(), 18, 18, 0);
+    tap(bar, () -> ChainActivity.open(this, chain.id()));
+    tickSession();
+  }
+
+  private void tickSession() {
+    if (active == null) return;
+    Chain.Moment now = Chain.Moment.now(this);
+    long left = active.remaining(now);
+    String status = active.status(now);
+    String value =
+        left == 0 || active.paused()
+            ? status
+            : (largeText() || widthDp() < 360 ? "" : status + "  ") + Chain.clock(left);
+    timerValue.setText(value);
+  }
+
   private void toolbar() {
-    String title =
-        switch (tab) {
-          case 0 ->
-              selected.equals(today)
-                  ? "今天"
-                  : selected.equals(today.plusDays(1))
-                      ? "明天"
-                      : selected.equals(today.minusDays(1)) ? "昨天" : "日程";
-          case 1 -> "我的习惯";
-          default -> TABS[tab];
-        };
-    TextView name = add(top, weight(text(title, 27, INK), 700), W, W, 0);
+    boolean manage = tab == 0 && library;
+    if (manage) {
+      inset(top, gutter() - 9, 6, gutter(), 6);
+      add(top, button(R.drawable.ic_arrow_left, "返回习惯", () -> showLibrary(false)), 48, 48, 0);
+      space(top, 5);
+    }
+    String title = manage ? "管理习惯" : TABS[tab];
+    TextView name = add(top, weight(text(title, manage ? 21 : 27, INK), 700), W, W, 0);
     heading(name);
-    if (tab == 0) {
+    if (tab == 0 && !library) {
       space(top, 6);
       LinearLayout date = add(top, row(), 0, W, 1);
       date.setMinimumHeight(dp(48));
@@ -330,18 +401,25 @@ public final class MainActivity extends Ui {
       dateLabel.setMinHeight(dp(27));
       dateLabel.setAutoSizeTextTypeUniformWithConfiguration(
           9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      if (largeText() && selected.getYear() != today.getYear())
+      if ((largeText() || widthDp() < 380) && selected.getYear() != today.getYear())
         dateLabel.setText(selected.format(DateTimeFormatter.ofPattern("yy/M/d")));
       add(date, icon(R.drawable.ic_chevron_down, MUTED, 1), 19, 19, 0);
       tap(date, this::pickDate);
       date.setContentDescription(s + "，选择日期");
       if (!selected.equals(today)) {
         add(top, action("今天", () -> select(today)), W, W, 0);
-      }
+      } else add(top, action("管理", this::manageHabits), W, W, 0);
     } else flex(top);
     if (tab <= 1) {
+      if (tab == 1)
+        add(top, button(R.drawable.ic_circle_help, "链条玩法", () -> ChainPage.help(this)), 46, 46, 0);
       ImageView icon =
-          add(top, button(R.drawable.ic_search, "搜索习惯", () -> toggleSearch(true)), 46, 46, 0);
+          add(
+              top,
+              button(R.drawable.ic_search, tab == 1 ? "搜索链条" : "搜索习惯", () -> toggleSearch(true)),
+              46,
+              46,
+              0);
       icon.setColorFilter(INK);
     } else if (tab == 2) {
       add(top, button(R.drawable.ic_calendar_days, "按日期查看", this::pickDate), 48, 48, 0);
@@ -353,7 +431,15 @@ public final class MainActivity extends Ui {
     for (int i = 0; i < 4; i++) {
       if (i == 2) {
         FrameLayout center = add(nav, new FrameLayout(this), 0, 58, 1);
-        ImageView create = button(R.drawable.ic_plus, "新建习惯", () -> edit(0, -1));
+        boolean chain = tab == 1 || tab == 2 && review.chains;
+        ImageView create =
+            button(
+                R.drawable.ic_plus,
+                chain ? "新建链条" : "新建习惯",
+                () -> {
+                  if (chain) newChain(-1);
+                  else edit(0, -1);
+                });
         create.setBackground(shape(ACCENT, 30, 0));
         create.setColorFilter(ON_ACCENT);
         pad(create, 12, 12);
@@ -376,7 +462,7 @@ public final class MainActivity extends Ui {
   }
 
   void toggleSearch(boolean show) {
-    if (show) positions[tab] = scroll.getScrollY();
+    if (show) positions[positionIndex()] = scroll.getScrollY();
     else hideInput();
     searching = show;
     query = "";
@@ -395,7 +481,11 @@ public final class MainActivity extends Ui {
     search =
         add(
             bar,
-            field(query, tab == 0 && !habitsEmpty() ? "搜索当天的习惯" : "搜索习惯和模板", 60, true),
+            field(
+                query,
+                tab == 1 ? "搜索链条或目标" : !library && !habitsEmpty() ? "搜索当天的习惯" : "搜索习惯和模板",
+                60,
+                true),
             0,
             W,
             1);
@@ -468,15 +558,24 @@ public final class MainActivity extends Ui {
       resultId = data.getLongExtra("id", 0);
       resultSlot = data.getLongExtra("slot", 0);
     }
+    if (code == CHAIN) {
+      searching = false;
+      archived = false;
+      tab = 1;
+      query = "";
+      positions[1] = 0;
+      restored = false;
+      return;
+    }
     if (data.getBooleanExtra("created", false)) {
       searching = false;
       query = "";
       selected = today;
       statusFilter = 0;
-      positions[0] = positions[1] = 0;
-      if (tab == 1) {
-        filter = 0;
-      } else tab = 0;
+      positions[0] = positions[4] = 0;
+      library = false;
+      filter = 0;
+      tab = 0;
       restored = false;
     }
   }
@@ -577,6 +676,7 @@ public final class MainActivity extends Ui {
         searching
             || tab == 1
             || tab == 2
+            || library
             || tab == 0
                 && (!habits.isEmpty() || !selected.equals(today))
                 && (image != R.drawable.companion || statusFilter != 0);
