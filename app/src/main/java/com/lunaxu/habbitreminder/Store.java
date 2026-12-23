@@ -11,6 +11,7 @@ final class Store extends SQLiteOpenHelper {
   record Entry(long id, long slot, String name, int icon, int status, String note, long stamp) {}
 
   private static Store instance;
+  long revision;
 
   static synchronized Store get(Context c) {
     if (instance == null) instance = new Store(c.getApplicationContext());
@@ -38,6 +39,7 @@ final class Store extends SQLiteOpenHelper {
   public void onUpgrade(SQLiteDatabase db, int old, int current) {}
 
   void save(Habit h) {
+    revision++;
     ContentValues v = new ContentValues();
     v.put("name", h.name);
     v.put("icon", h.icon);
@@ -103,7 +105,42 @@ final class Store extends SQLiteOpenHelper {
   }
 
   void delete(long id) {
+    revision++;
     getWritableDatabase().delete("habits", "id=?", new String[] {"" + id});
+  }
+
+  // Only undo the particular record that was shown. A more recent event wins.
+  boolean undo(Entry entry) {
+    int rows =
+        getWritableDatabase()
+            .delete(
+                "log",
+                "id=? AND slot=? AND status=? AND stamp=?",
+                new String[] {
+                  "" + entry.id(), "" + entry.slot(), "" + entry.status(), "" + entry.stamp()
+                });
+    if (rows > 0) revision++;
+    return rows > 0;
+  }
+
+  Entry entry(long id, long slot) {
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT * FROM log WHERE id=? AND slot=?", new String[] {"" + id, "" + slot})) {
+      return c.moveToFirst() ? readEntry(c) : null;
+    }
+  }
+
+  private Entry readEntry(Cursor c) {
+    return new Entry(
+        c.getLong(0),
+        c.getLong(1),
+        c.getString(2),
+        c.getInt(3),
+        c.getInt(4),
+        c.getString(5),
+        c.getLong(6));
   }
 
   int status(long id, long slot) {
@@ -117,29 +154,40 @@ final class Store extends SQLiteOpenHelper {
   }
 
   void log(Habit h, long slot, int status, String note) {
+    revision++;
     getWritableDatabase()
         .execSQL(
             "INSERT OR REPLACE INTO log VALUES(?,?,?,?,?,?,?)",
             new Object[] {h.id, slot, h.name, h.icon, status, note, System.currentTimeMillis()});
   }
 
+  // Read only counts for the graph. Diary text is loaded only for records the user can see.
+  Map<Long, Integer> completedPerDay(long since, long until) {
+    Map<Long, Integer> days = new HashMap<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT slot/1440 AS day, COUNT(*) FROM log WHERE slot>=? AND slot<? AND status=?"
+                    + " GROUP BY day",
+                new String[] {"" + since, "" + until, "" + DONE})) {
+      while (c.moveToNext()) days.put(c.getLong(0), c.getInt(1));
+    }
+    return days;
+  }
+
   List<Entry> history(long since, long until) {
+    return history(since, until, -1);
+  }
+
+  List<Entry> history(long since, long until, int limit) {
     ArrayList<Entry> entries = new ArrayList<>();
     try (Cursor c =
         getReadableDatabase()
             .rawQuery(
-                "SELECT * FROM log WHERE slot>=? AND slot<? ORDER BY slot DESC",
-                new String[] {"" + since, "" + until})) {
-      while (c.moveToNext())
-        entries.add(
-            new Entry(
-                c.getLong(0),
-                c.getLong(1),
-                c.getString(2),
-                c.getInt(3),
-                c.getInt(4),
-                c.getString(5),
-                c.getLong(6)));
+                "SELECT * FROM log WHERE slot>=? AND slot<? ORDER BY slot DESC, stamp DESC, id DESC"
+                    + " LIMIT ?",
+                new String[] {"" + since, "" + until, "" + limit})) {
+      while (c.moveToNext()) entries.add(readEntry(c));
     }
     return entries;
   }

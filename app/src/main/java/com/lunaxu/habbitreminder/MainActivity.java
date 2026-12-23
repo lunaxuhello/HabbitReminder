@@ -2,41 +2,53 @@ package com.lunaxu.habbitreminder;
 
 import android.app.*;
 import android.content.*;
-import android.graphics.*;
 import android.os.*;
-import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.List;
 
 public final class MainActivity extends Ui {
-  static final String[] TABS = {"今天", "习惯库", "统计", "设置"};
+  static final String[] TABS = {"今天", "习惯", "回顾", "设置"};
   static final int[] NAV = {
     R.drawable.ic_house,
     R.drawable.ic_layout_grid,
     R.drawable.ic_chart_column,
     R.drawable.ic_settings
   };
+  static final int EDIT = 101, CHECK = 102, VOICE = 103;
   int tab, filter;
   LocalDate selected = LocalDate.now(), today = selected;
+  final int[] positions = new int[4];
   List<Habit> habits;
+  LinearLayout page, top, nav;
+  final Review review = new Review(this);
+  final AgendaMotion agenda = new AgendaMotion(this);
+  long nextTimer = Long.MAX_VALUE;
   EditText search;
+  boolean searching, restored, showDone = true, showSkipped = false;
   String query = "";
-  final Handler handler = new Handler(Looper.getMainLooper());
-  final Runnable update =
+  long revision;
+  int statusFilter;
+  String confirmation;
+  long resultId, resultSlot;
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private final Runnable update =
       new Runnable() {
         @Override
         public void run() {
-          int y = scroll.getScrollY();
-          if (!today.equals(LocalDate.now())) selected = today = LocalDate.now();
-          if (tab == 0 && !search.hasFocus()) {
+          boolean newDay = !today.equals(LocalDate.now());
+          if (newDay) {
+            dayChanged();
             render();
-            scroll.post(() -> scroll.scrollTo(0, y));
           }
-          handler.postDelayed(this, 30000);
+          // Notifications can be answered outside this activity. Avoid replacing the page on every
+          // tick.
+          if (revision != db.revision || System.currentTimeMillis() >= nextTimer) refresh(false);
+          handler.postDelayed(this, 5000);
         }
       };
 
@@ -44,205 +56,365 @@ public final class MainActivity extends Ui {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     if (state != null) {
+      statusFilter = state.getInt("statusFilter");
       tab = state.getInt("tab");
       filter = state.getInt("filter");
-      selected = LocalDate.ofEpochDay(state.getLong("day"));
+      selected = LocalDate.ofEpochDay(state.getLong("day", today.toEpochDay()));
+      searching = state.getBoolean("searching");
+      query = state.getString("query", "");
+      showDone = state.getBoolean("showDone", true);
+      showSkipped = state.getBoolean("showSkipped");
+      int[] saved = state.getIntArray("positions");
+      if (saved != null) System.arraycopy(saved, 0, positions, 0, positions.length);
+      review.restore(state);
     }
+    page = add(base, column(), F, 0, 1);
+    nav = put(base, row());
+    nav.setBackgroundColor(PANEL);
+    pad(nav, 8, 7);
+    nav.setMinimumHeight(dp(72));
   }
 
   @Override
   protected void onSaveInstanceState(Bundle out) {
     super.onSaveInstanceState(out);
+    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
+    out.putIntArray("positions", positions);
+    out.putInt("statusFilter", statusFilter);
     out.putInt("tab", tab);
     out.putInt("filter", filter);
     out.putLong("day", selected.toEpochDay());
+    out.putBoolean("searching", searching);
+    out.putString("query", query);
+    out.putBoolean("showDone", showDone);
+    out.putBoolean("showSkipped", showSkipped);
+    review.save(out);
+  }
+
+  private void dayChanged() {
+    selected = today = LocalDate.now();
+    positions[0] = positions[2] = 0;
+    statusFilter = 0;
+    review.reset();
   }
 
   @Override
   protected void onResume() {
     super.onResume();
-    r = new Reminders(this);
-    r.restore(false);
-    if (!today.equals(LocalDate.now())) selected = today = LocalDate.now();
-    render();
-    handler.postDelayed(update, 30000);
+    boolean first = !restored;
+    boolean newDay = !today.equals(LocalDate.now());
+    if (newDay) dayChanged();
+    // Re-arm on first launch and on return from system settings, not after each check-in.
+    if (first || newDay || tab == 3 || !r.zone.equals(ZoneId.systemDefault())) {
+      r = new Reminders(this);
+      r.restore(false);
+    }
+    if (first
+        || newDay
+        || tab == 3
+        || (searching && search != null && !query.equals(search.getText().toString().trim()))) {
+      render();
+    } else if (resultId > 0 && tab == 0) {
+      agenda.refresh();
+    } else if (revision != db.revision || confirmation != null || tab < 2) {
+      refresh(false);
+    }
+    restored = true;
+    if (confirmation != null) {
+      if (resultId > 0) {
+        Store.Entry e = db.entry(resultId, resultSlot);
+        if (e != null) report(e);
+      } else message(confirmation, null, null);
+      confirmation = null;
+      resultId = 0;
+    }
+    handler.removeCallbacks(update);
+    handler.postDelayed(update, 5000);
   }
 
   @Override
   protected void onPause() {
     handler.removeCallbacks(update);
+    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
     super.onPause();
   }
 
   @Override
   public void onRequestPermissionsResult(int code, String[] p, int[] result) {
     super.onRequestPermissionsResult(code, p, result);
-    render();
+    if (body != null) refresh(false);
   }
 
   void go(int i) {
-    tab = i;
+    if (tab == i && !searching && scroll != null) {
+      if (tab == 0 && statusFilter != 0) filterToday(0);
+      else if (tab == 0 && !selected.equals(today)) select(today);
+      else scroll.smoothScrollTo(0, 0);
+      return;
+    }
+    if (!searching && scroll != null) positions[tab] = scroll.getScrollY();
+    searching = false;
     query = "";
-    selected = today;
-    filter = 0;
+    hideInput();
+    dismissSnack(false);
+    tab = i;
     render();
+    reveal(page, 6);
   }
 
   void edit(long id, int template) {
-    startActivity(
-        new Intent(this, EditorActivity.class).putExtra("id", id).putExtra("template", template));
+    startActivityForResult(
+        new Intent(this, EditorActivity.class).putExtra("id", id).putExtra("template", template),
+        EDIT);
+  }
+
+  void check(Habit h, long slot) {
+    startActivityForResult(CheckInActivity.intent(this, h, slot), CHECK);
+  }
+
+  void pickDate() {
+    LocalDate from = tab == 2 ? (review.date == null ? today : review.date) : selected;
+    DatePickerDialog picker =
+        new DatePickerDialog(
+            this,
+            (p, y, m, d) -> {
+              LocalDate date = LocalDate.of(y, m + 1, d);
+              if (tab == 2) {
+                if (date.isAfter(today)) {
+                  message("回顾只能查看今天和过去的记录", null, null);
+                  return;
+                }
+                review.choose(date);
+                refresh(true);
+              } else select(date);
+            },
+            from.getYear(),
+            from.getMonthValue() - 1,
+            from.getDayOfMonth());
+    picker.getDatePicker().setFirstDayOfWeek(Calendar.MONDAY);
+    if (tab == 2) picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+    picker.show();
+  }
+
+  void select(LocalDate day) {
+    if (selected.equals(day)) return;
+    if (searching) {
+      hideInput();
+      searching = false;
+      query = "";
+    }
+    LocalDate previous = selected;
+    selected = day;
+    statusFilter = 0;
+    showDone = true;
+    showSkipped = false;
+    dismissSnack(false);
+    positions[0] = 0;
+    render();
+    if (!motion() || !body.isAttachedToWindow()) return;
+    boolean changedWeek =
+        !previous
+            .minusDays(previous.getDayOfWeek().getValue() - 1)
+            .equals(day.minusDays(day.getDayOfWeek().getValue() - 1));
+    int offset = dp(previous.isBefore(day) ? 22 : -22);
+    // Within the same week the day strip stays anchored to the finger.
+    for (int i = changedWeek ? 0 : 1; i < body.getChildCount(); i++) {
+      View child = body.getChildAt(i);
+      if (child instanceof Space) continue;
+      child.setAlpha(.35f);
+      child.setTranslationX(offset);
+      child.animate().translationX(0).alpha(1).setDuration(225).setInterpolator(EASE).start();
+    }
+  }
+
+  void filterToday(int index) {
+    statusFilter = statusFilter == index ? 0 : index;
+    handleBack(statusFilter == 0 ? null : () -> filterToday(0));
+    agenda.refresh();
+    scroll.smoothScrollTo(0, 0);
+  }
+
+  void selectFilter(int index) {
+    if (index == filter) return;
+    filter = index;
+    refresh(true);
+    reveal(body, 4);
+  }
+
+  void templates() {
+    filter = 2;
+    positions[1] = 0;
+    if (tab == 1) {
+      refresh(true);
+      return;
+    }
+    go(1);
   }
 
   void render() {
+    page.removeAllViews();
+    search = null;
+    top = put(page, row());
+    pad(top, gutter(), 6);
+    top.setMinimumHeight(dp(68));
+    if (searching) searchBar();
+    else toolbar();
+    content(page);
+    seam(page);
+    if (!searching && tab == 0 && statusFilter != 0) handleBack(() -> filterToday(0));
+    else if (!searching && tab == 0 && !selected.equals(today)) handleBack(() -> select(today));
+    else if (searching) handleBack(() -> toggleSearch(false));
+    else if (tab != 0) handleBack(() -> go(0));
+    else handleBack(null);
+    renderPage();
+    if (!searching) restorePosition(positions[tab]);
+    navigation();
+  }
+
+  private void restorePosition(int y) {
+    ScrollView view = scroll;
+    if (y > 0)
+      view.post(
+          () -> {
+            if (view == scroll) view.scrollTo(0, y);
+          });
+  }
+
+  void refresh(boolean reset) {
+    int y = reset ? 0 : scroll.getScrollY();
+    if (!searching) positions[tab] = y;
+    body.removeAllViews();
+    renderPage();
+    if (reset) scroll.scrollTo(0, 0);
+    else if (y > 0) restorePosition(y);
+  }
+
+  private void renderPage() {
+    agenda.clear();
+    nextTimer = Long.MAX_VALUE;
     habits = db.all();
-    LinearLayout top = header(TABS[tab], this::drawer, true);
-    if (tab < 2) {
-      add(top, button(R.drawable.ic_plus, "新建习惯", () -> edit(0, -1)), 48, 48, 0);
-      add(top, button(R.drawable.ic_ellipsis, "更多", this::more), 48, 48, 0);
-      searchBar();
-    }
+    revision = db.revision;
     switch (tab) {
-      case 0 -> home();
-      case 1 -> library();
-      case 2 -> statistics();
-      case 3 -> settings();
+      case 0 -> new TodayPage(this).draw();
+      case 1 -> new Library(this).draw();
+      case 2 -> review.draw();
+      case 3 -> new Preferences(this).draw();
     }
-    LinearLayout nav = put(base, row());
-    pad(nav, 19, 8);
+  }
+
+  private void toolbar() {
+    String title =
+        switch (tab) {
+          case 0 ->
+              selected.equals(today)
+                  ? "今天"
+                  : selected.equals(today.plusDays(1))
+                      ? "明天"
+                      : selected.equals(today.minusDays(1)) ? "昨天" : "日程";
+          case 1 -> "我的习惯";
+          default -> TABS[tab];
+        };
+    TextView name = add(top, weight(text(title, 27, INK), 700), W, W, 0);
+    heading(name);
+    if (tab == 0) {
+      space(top, 6);
+      LinearLayout date = add(top, row(), 0, W, 1);
+      date.setMinimumHeight(dp(48));
+      pad(date, 4, 0);
+      String s =
+          selected.format(
+              DateTimeFormatter.ofPattern(
+                  selected.getYear() == today.getYear() ? "M月d日" : "yyyy年M月d日"));
+      TextView dateLabel = add(date, weight(text(s, 14, MUTED), 500), W, W, 0);
+      dateLabel.setMaxWidth(dp(Math.max(78, Math.min(widthDp(), 640) - 220)));
+      dateLabel.setMaxLines(1);
+      dateLabel.setMinHeight(dp(27));
+      dateLabel.setAutoSizeTextTypeUniformWithConfiguration(
+          9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      if (largeText() && selected.getYear() != today.getYear())
+        dateLabel.setText(selected.format(DateTimeFormatter.ofPattern("yy/M/d")));
+      add(date, icon(R.drawable.ic_chevron_down, MUTED, 1), 19, 19, 0);
+      tap(date, this::pickDate);
+      date.setContentDescription(s + "，选择日期");
+      if (!selected.equals(today)) {
+        add(top, action("今天", () -> select(today)), W, W, 0);
+      }
+    } else flex(top);
+    if (tab <= 1) {
+      ImageView icon =
+          add(top, button(R.drawable.ic_search, "搜索习惯", () -> toggleSearch(true)), 46, 46, 0);
+      icon.setColorFilter(INK);
+    } else if (tab == 2) {
+      add(top, button(R.drawable.ic_calendar_days, "按日期查看", this::pickDate), 48, 48, 0);
+    }
+  }
+
+  private void navigation() {
+    nav.removeAllViews();
     for (int i = 0; i < 4; i++) {
+      if (i == 2) {
+        FrameLayout center = add(nav, new FrameLayout(this), 0, 58, 1);
+        ImageView create = button(R.drawable.ic_plus, "新建习惯", () -> edit(0, -1));
+        create.setBackground(shape(ACCENT, 30, 0));
+        create.setColorFilter(ON_ACCENT);
+        pad(create, 12, 12);
+        center.addView(create, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+      }
       int pos = i;
-      FrameLayout cell = add(nav, new FrameLayout(this), 0, 48, 1);
-      ImageView v = icon(NAV[i], tab == i ? INK : 0xff969696, 8);
-      if (tab == i) v.setBackground(shape(SOFT, 32, 0));
-      cell.addView(v, new FrameLayout.LayoutParams(dp(62), dp(40), Gravity.CENTER));
+      boolean active = tab == i;
+      LinearLayout cell = add(nav, column(), 0, W, 1);
+      cell.setMinimumHeight(dp(56));
+      cell.setGravity(Gravity.CENTER);
+      ImageView symbol = add(cell, icon(NAV[i], active ? ACCENT : MUTED, 4), 46, 30, 0);
+      if (active) symbol.setBackground(shape(WASH, 18, 0));
+      space(cell, 3);
+      TextView label = weight(center(TABS[i], 12, active ? ACCENT : MUTED), active ? 650 : 450);
+      put(cell, label);
       cell.setContentDescription(TABS[i]);
-      cell.setSelected(i == tab);
+      cell.setSelected(active);
       tap(cell, () -> go(pos));
     }
   }
 
-  void more() {
-    new AlertDialog.Builder(this)
-        .setItems(
-            new String[] {"从模板新建", "提醒权限", "发送测试通知", "查看打卡记录"},
-            (d, i) -> {
-              switch (i) {
-                case 0 -> {
-                  tab = 1;
-                  filter = 2;
-                  query = "";
-                  render();
-                }
-                case 1 -> go(3);
-                case 2 -> test();
-                case 3 -> go(2);
-              }
-            })
-        .show();
+  void toggleSearch(boolean show) {
+    if (show) positions[tab] = scroll.getScrollY();
+    else hideInput();
+    searching = show;
+    query = "";
+    dismissSnack(false);
+    render();
+    reveal(top, 3);
+    if (show) focusInput(search);
   }
 
-  void drawer() {
-    Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
-    LinearLayout panel = column();
-    panel.setBackgroundColor(PAPER);
-    panel.setPadding(dp(24), dp(40), dp(20), dp(15));
-    d.setContentView(panel);
-    Window w = d.getWindow();
-    w.setGravity(Gravity.START);
-    w.setLayout(Math.min(dp(350), (int) (getResources().getDisplayMetrics().widthPixels * .88)), F);
-    w.setWindowAnimations(android.R.style.Animation_Dialog);
-    for (int i = 0; i < 4; i++) {
-      int pos = i;
-      LinearLayout l = add(panel, row(), F, 56, 0);
-      add(l, icon(NAV[i], INK, 2), 30, 30, 0);
-      space(l, 18);
-      put(l, text(TABS[i], 22, INK));
-      tap(
-          l,
-          () -> {
-            d.dismiss();
-            go(pos);
-          });
-    }
-    section(panel, "我的习惯");
-    ScrollView list = add(panel, new ScrollView(this), F, 0, 1);
-    LinearLayout saved = column();
-    list.addView(saved);
-    for (Habit h : habits) {
-      TextView t = add(saved, line(h.name, 16, INK), F, 48, 0);
-      tap(
-          t,
-          () -> {
-            d.dismiss();
-            edit(h.id, -1);
-          });
-    }
-    if (habits.isEmpty()) hint(saved, "还没有习惯");
-    LinearLayout bottom = put(panel, row());
-    LinearLayout create = add(bottom, row(), W, 50, 0);
-    pad(create, 17, 0);
-    create.setBackground(shape(BLUE, 30, 0));
-    add(create, icon(R.drawable.ic_square_pen, WHITE, 0), 22, 22, 0);
-    space(create, 9);
-    add(create, text("新建", 16, WHITE), W, W, 0);
-    tap(
-        create,
-        () -> {
-          d.dismiss();
-          edit(0, -1);
-        });
-    flex(bottom);
-    LinearLayout right = add(bottom, row(), W, 48, 0);
-    surface(right, 25);
-    add(
-        right,
-        button(
-            R.drawable.ic_search,
-            "搜索",
-            () -> {
-              d.dismiss();
-              go(1);
-              search.requestFocus();
-              search.post(
-                  () ->
-                      getSystemService(android.view.inputmethod.InputMethodManager.class)
-                          .showSoftInput(search, 0));
-            }),
-        48,
-        48,
-        0);
-    add(
-        right,
-        button(
-            R.drawable.ic_settings,
-            "设置",
-            () -> {
-              d.dismiss();
-              go(3);
-            }),
-        48,
-        48,
-        0);
-    d.show();
-  }
-
-  void searchBar() {
-    LinearLayout holder = put(base, row());
-    pad(holder, 20, 2);
-    LinearLayout l = add(holder, row(), F, 52, 0);
-    surface(l, 28);
-    add(l, icon(R.drawable.ic_search, INK, 12), 48, 48, 0);
-    search = add(l, field(query, tab == 0 ? "搜索习惯" : "在习惯库中搜索", 60, true), 0, F, 1);
-    search.setGravity(Gravity.CENTER);
+  private void searchBar() {
+    int x = gutter();
+    inset(top, x - 9, 6, x, 6);
+    add(top, button(R.drawable.ic_arrow_left, "退出搜索", () -> toggleSearch(false)), 48, 48, 0);
+    LinearLayout bar = add(top, row(), 0, W, 1);
+    bar.setBackground(shape(SOFT, 26, 0));
+    search =
+        add(
+            bar,
+            field(query, tab == 0 && !habitsEmpty() ? "搜索当天的习惯" : "搜索习惯和模板", 60, true),
+            0,
+            W,
+            1);
     search.setBackground(null);
-    pad(search, 0, 0);
-    ImageView mic = add(l, button(R.drawable.ic_mic, "语音搜索", () -> {}), 48, 48, 0);
-    Runnable iconUpdate =
+    pad(search, 13, 10);
+    search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+    search.setOnEditorActionListener(
+        (v, action, event) -> {
+          hideInput();
+          return true;
+        });
+    ImageView mic = add(bar, button(R.drawable.ic_mic, "语音搜索", () -> {}), 48, 48, 0);
+    Runnable updateIcon =
         () -> {
           mic.setImageResource(query.isEmpty() ? R.drawable.ic_mic : R.drawable.ic_x);
           mic.setContentDescription(query.isEmpty() ? "语音搜索" : "清空");
         };
-    iconUpdate.run();
+    updateIcon.run();
     tap(
         mic,
         () -> {
@@ -253,482 +425,193 @@ public final class MainActivity extends Ui {
                       .putExtra(
                           RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                           RecognizerIntent.LANGUAGE_MODEL_FREE_FORM),
-                  32);
-            } catch (ActivityNotFoundException ex) {
-              toast("设备未安装语音输入服务");
+                  VOICE);
+            } catch (ActivityNotFoundException | SecurityException e) {
+              toast("设备未提供语音搜索，可使用键盘输入");
             }
-          } else search.setText("");
-        });
-    search.addTextChangedListener(
-        new android.text.TextWatcher() {
-          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-
-          public void onTextChanged(CharSequence s, int a, int b, int c) {}
-
-          public void afterTextChanged(android.text.Editable e) {
-            query = e.toString().trim();
-            iconUpdate.run();
-            body.removeAllViews();
-            if (tab == 0) home();
-            else library();
-            scroll.scrollTo(0, 0);
+          } else {
+            search.setText("");
+            focusInput(search);
           }
         });
+    search.addTextChangedListener(
+        watch(
+            () -> {
+              query = search.getText().toString().trim();
+              updateIcon.run();
+              refresh(true);
+            }));
+  }
+
+  private boolean habitsEmpty() {
+    return habits == null ? db.all().isEmpty() : habits.isEmpty();
+  }
+
+  boolean matches(String s) {
+    return s.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT));
+  }
+
+  boolean matches(Habit h) {
+    return matches(h.name + " " + h.method() + " " + h.prompt + " " + h.schedule());
   }
 
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
-    if (code == 32 && result == RESULT_OK && data != null) {
-      List<String> a = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-      if (a != null && !a.isEmpty()) query = a.get(0);
+    if (result != RESULT_OK || data == null) return;
+    if (code == VOICE) {
+      List<String> list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+      if (list != null && !list.isEmpty()) query = list.get(0);
+      return;
+    }
+    confirmation = data.getStringExtra("message");
+    if (code == CHECK) {
+      resultId = data.getLongExtra("id", 0);
+      resultSlot = data.getLongExtra("slot", 0);
+    }
+    if (data.getBooleanExtra("created", false)) {
+      searching = false;
+      query = "";
+      selected = today;
+      statusFilter = 0;
+      positions[0] = positions[1] = 0;
+      if (tab == 1) {
+        filter = 0;
+      } else tab = 0;
+      restored = false;
     }
   }
 
-  boolean matches(Habit h) {
-    return (h.name + Habit.MODES[h.mode] + h.prompt)
-        .toLowerCase(Locale.ROOT)
-        .contains(query.toLowerCase(Locale.ROOT));
+  void quick(Habit h, long slot) {
+    if (r.finish(h.id, slot, Store.DONE, "")) {
+      Store.Entry e = db.entry(h.id, slot);
+      feedback();
+      agenda.refresh();
+      report(e);
+    } else refresh(false);
   }
 
-  record Task(Habit h, long key, int status) {}
+  void report(Store.Entry e) {
+    if (e == null) return;
+    String s = e.status() == Store.SKIP ? "已跳过本次" : "已打卡";
+    message(e.name() + " · " + s, "撤销", () -> askUndo(e));
+  }
 
-  void home() {
-    LinearLayout month = put(body, row());
-    add(
-        month,
-        bold(text(selected.getMonthValue() + " 月 " + selected.getDayOfMonth() + " 日", 21, INK)),
-        0,
-        W,
-        1);
-    if (!selected.equals(today)) add(month, pill("回到今天", false, () -> go(0)), W, W, 0);
-    add(
-        month,
-        button(
-            R.drawable.ic_calendar_days,
-            "选择日期",
-            () ->
-                new DatePickerDialog(
-                        this,
-                        (p, y, m, d) -> {
-                          selected = LocalDate.of(y, m + 1, d);
-                          render();
-                        },
-                        selected.getYear(),
-                        selected.getMonthValue() - 1,
-                        selected.getDayOfMonth())
-                    .show()),
-        44,
-        44,
-        0);
+  private void askUndo(Store.Entry e) {
+    if (e.note().isEmpty()) undo(e);
+    else confirm("撤销这次打卡？", "这条日记也会一起删除。", "撤销打卡", true, () -> undo(e));
+  }
+
+  void undo(Store.Entry e) {
+    if (r.reopen(e)) {
+      feedback();
+      agenda.refresh();
+      message("已恢复到待打卡", null, null);
+    } else {
+      refresh(false);
+      message("这条记录已更新，无法撤销", null, null);
+    }
+  }
+
+  void showEntry(Store.Entry e) {
+    if (e == null) return;
+    sheet(
+        e.name(),
+        box -> {
+          String planned =
+              Habit.date(e.slot()).format(DateTimeFormatter.ofPattern("M月d日"))
+                  + " "
+                  + Habit.time(e.slot());
+          String stamp =
+              Instant.ofEpochMilli(e.stamp())
+                  .atZone(r.zone)
+                  .format(DateTimeFormatter.ofPattern("M月d日 HH:mm"));
+          valueRow(box, R.drawable.ic_clock_3, "原定时间", planned, null);
+          if (e.status() != Store.MISSED)
+            valueRow(box, R.drawable.ic_circle_check, statusText(e.status()), stamp, null);
+          else hint(box, "在提醒结束前没有收到打卡。");
+          if (!e.note().isEmpty()) {
+            label(box, "一句日记");
+            TextView note = put(box, text(e.note(), 17, INK));
+            note.setTextIsSelectable(true);
+            note.setLineSpacing(dp(6), 1);
+            note.setBackground(shape(SOFT, 16, 0));
+            pad(note, 15, 16);
+          }
+          if (r.canReopen(e)) {
+            space(box, 16);
+            put(
+                box,
+                chip(
+                    e.status() == Store.DONE ? "撤销这次打卡" : "恢复本次提醒",
+                    true,
+                    () -> {
+                      closeSheet();
+                      askUndo(e);
+                    }));
+          } else if (e.status() == Store.MISSED && Habit.date(e.slot()).equals(today)) {
+            Habit h = db.find(e.id());
+            if (h != null && h.enabled && h.on(today) && h.times.contains((int) (e.slot() % 1440)))
+              put(
+                  box,
+                  primary(
+                      "补打卡",
+                      () -> {
+                        closeSheet();
+                        check(h, e.slot());
+                      }));
+          }
+        });
+  }
+
+  String statusText(int status) {
+    return status == Store.DONE ? "已完成" : status == Store.SKIP ? "已跳过" : "未打卡";
+  }
+
+  private final android.util.SparseArray<android.graphics.Bitmap> mascots =
+      new android.util.SparseArray<>();
+
+  void empty(int image, String title, String description, String action, Runnable click) {
+    // Keep the first-use templates and completed rows in reach. A standalone empty state
+    // can use the free space above and below it, including after the keyboard opens.
+    boolean standalone =
+        searching
+            || tab == 1
+            || tab == 2
+            || tab == 0
+                && (!habits.isEmpty() || !selected.equals(today))
+                && (image != R.drawable.companion || statusFilter != 0);
+    scroll.setFillViewport(standalone);
+    if (standalone) add(body, new Space(this), 0, 0, .82f);
     space(body, 8);
-    LinearLayout week = put(body, row());
-    for (int i = 0; i < 7; i++) {
-      LocalDate date = selected.plusDays(1 - selected.getDayOfWeek().getValue() + i);
-      boolean active = selected.equals(date);
-      LinearLayout day = add(week, column(), 0, 68, 1);
-      day.setGravity(Gravity.CENTER);
-      if (active) day.setBackground(shape(INK, 25, 0));
-      put(day, center(Habit.DAYS[i], 12, active ? WHITE : GRAY));
-      space(day, 6);
-      put(
-          day,
-          bold(
-              center(
-                  "" + date.getDayOfMonth(),
-                  17,
-                  active ? WHITE : date.equals(today) ? BLUE : INK)));
-      tap(
-          day,
-          () -> {
-            selected = date;
-            render();
-          });
-    }
-    if (!habits.isEmpty() && !r.nm.areNotificationsEnabled()) {
-      space(body, 14);
-      TextView t = put(body, pill("通知未开启，点此允许提醒", true, this::permission));
-      t.setTextColor(BLUE);
-    }
-    if (selected.isBefore(today)) {
-      section(body, "打卡记录");
-      history(db.history(Habit.key(selected, 0), Habit.key(selected.plusDays(1), 0)), 100);
-      return;
-    }
-    ArrayList<Task> tasks = new ArrayList<>();
-    int done = 0;
-    for (Habit h : habits)
-      if (h.enabled && h.on(selected) && matches(h)) {
-        for (int m : h.times) {
-          long k = Habit.key(selected, m);
-          int status = db.status(h.id, k);
-          if (status == Store.DONE) done++;
-          tasks.add(new Task(h, k, status));
-        }
-      }
-    tasks.sort(Comparator.comparingLong(Task::key));
-    if (!tasks.isEmpty()) {
-      section(
-          body,
-          selected.equals(today)
-              ? "今日进度   " + done + " / " + tasks.size()
-              : "计划提醒   " + tasks.size() + " 次");
-      for (Task task : tasks) {
-        Habit h = task.h();
-        int s = task.status();
-        String status =
-            s == Store.DONE
-                ? "已完成"
-                : s == Store.SKIP ? "已跳过" : s == Store.MISSED ? "可补打卡" : Habit.MODES[h.mode];
-        if (s == 0 && h.slot == task.key() && h.stage > 0) status = "待回应 · " + status;
-        if (s == 0
-            && h.slot == task.key()
-            && h.snoozes > 0
-            && h.trigger > System.currentTimeMillis()
-            && h.stage <= h.retries)
-          status =
-              "再次提醒 "
-                  + Habit.clock(
-                      Habit.minute(Instant.ofEpochMilli(h.trigger).atZone(r.zone).toLocalTime()));
-        int symbol =
-            s == Store.DONE
-                ? R.drawable.ic_circle_check
-                : s == Store.SKIP ? R.drawable.ic_minus : R.drawable.ic_circle;
-        ImageView mark = icon(symbol, s == Store.DONE ? GREEN : 0xffababab, 10);
-        Runnable click =
-            () -> {
-              if (!selected.equals(today)) {
-                edit(h.id, -1);
-                return;
-              }
-              if (s == Store.DONE || s == Store.SKIP) {
-                toast(statusText(s));
-                return;
-              }
-              startActivity(CheckInActivity.intent(this, h, task.key()));
-            };
-        LinearLayout row =
-            item(body, badge(h.icon), h.name, Habit.time(task.key()) + "   " + status, mark, click);
-        row.setOnLongClickListener(
-            v -> {
-              edit(h.id, -1);
-              return true;
-            });
-      }
-    } else if (!habits.isEmpty()) {
-      section(body, query.isEmpty() ? "这一天没有安排" : "没有匹配的安排");
-    }
-    if (tasks.isEmpty()) {
-      TextView heading = section(body, "推荐习惯  ›");
-      tap(
-          heading,
-          () -> {
-            tab = 1;
-            filter = 2;
-            render();
-          });
-      templateList();
-    }
-  }
+    LinearLayout box = put(body, column());
+    box.setGravity(Gravity.CENTER_HORIZONTAL);
+    pad(box, 12, 10);
 
-  void templateList() {
-    int count = 0;
-    for (int i = 0; i < 8; i++) {
-      int pos = i;
-      Habit h = Habit.template(i);
-      if (!matches(h)) continue;
-      count++;
-      item(
-          body,
-          badge(h.icon),
-          h.name,
-          Habit.MODES[h.mode]
-              + " · "
-              + (h.times.size() > 1 ? "每天 " + h.times.size() + " 次" : Habit.clock(h.times.first())),
-          icon(R.drawable.ic_plus, GRAY, 10),
-          () -> edit(0, pos));
+    int height =
+        getResources().getConfiguration().screenHeightDp < 680 ? 104 : standalone ? 152 : 134;
+    ImageView cat = add(box, new ImageView(this), height * 4 / 3, height, 0);
+    if (mascots.get(image) == null) {
+      android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+      options.inSampleSize = 2;
+      mascots.put(
+          image, android.graphics.BitmapFactory.decodeResource(getResources(), image, options));
     }
-    if (count == 0) hint(body, "没有匹配的模板，可点右上角新建");
-  }
-
-  void library() {
-    LinearLayout tabs = put(body, row());
-    String[] labels = {"全部", "已暂停", "模板"};
-    for (int i = 0; i < 3; i++) {
-      int pos = i;
-      add(
-          tabs,
-          pill(
-              labels[i],
-              filter == i,
-              () -> {
-                filter = pos;
-                render();
-              }),
-          W,
-          W,
-          0);
-      space(tabs, 5);
+    cat.setImageBitmap(mascots.get(image));
+    cat.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    space(box, 10);
+    put(box, bold(center(title, 19, INK)));
+    if (!description.isEmpty()) {
+      space(box, 7);
+      put(box, center(description, 14, MUTED));
     }
-    space(body, 16);
-    if (filter == 2) {
-      templateList();
-      return;
+    if (click != null) {
+      space(box, 17);
+      TextView button = add(box, primary(action, click), W, W, 0);
+      button.setMinHeight(dp(46));
+      button.setTextSize(15);
+      pad(button, 23, 11);
     }
-    int n = 0;
-    LinearLayout line = null;
-    for (Habit h : habits) {
-      if ((filter == 1 && h.enabled) || !matches(h)) continue;
-      if (n++ % 2 == 0) {
-        line = put(body, row());
-        space(body, 16);
-      } else space(line, 16);
-      LinearLayout card = add(line, column(), 0, 168, 1);
-      surface(card, 24);
-      pad(card, 13, 14);
-      FrameLayout top = add(card, new FrameLayout(this), F, 0, 1);
-      top.addView(
-          icon(Habit.ICONS[h.icon], Habit.COLORS[h.icon], 2),
-          new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
-      ImageView toggle =
-          button(
-              h.enabled ? R.drawable.ic_pause : R.drawable.ic_play,
-              h.enabled ? "暂停" : "恢复",
-              () -> {
-                h.enabled = !h.enabled;
-                r.reset(h);
-                render();
-              });
-      toggle.setColorFilter(GRAY);
-      top.addView(toggle, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
-      put(card, line(h.name, 16, INK));
-      space(card, 4);
-      put(card, line(h.enabled ? h.schedule() : "已暂停", 13, GRAY));
-      tap(card, () -> edit(h.id, -1));
-    }
-    if (n % 2 == 1) {
-      space(line, 16);
-      flex(line);
-    }
-    if (n == 0) {
-      hint(body, filter == 1 ? "没有暂停的习惯" : "还没有匹配的习惯");
-      if (filter == 0) {
-        section(body, "从模板开始");
-        templateList();
-      }
-    }
-  }
-
-  String statusText(int s) {
-    return s == Store.DONE ? "已完成" : s == Store.MISSED ? "未回应" : "已跳过";
-  }
-
-  void history(List<Store.Entry> entries, int limit) {
-    if (entries.isEmpty()) hint(body, "暂时没有记录");
-    for (Store.Entry e : entries.subList(0, Math.min(limit, entries.size()))) {
-      LocalDate d = Habit.date(e.slot());
-      String date = d.getMonthValue() + " 月 " + d.getDayOfMonth() + " 日  " + Habit.time(e.slot());
-      item(
-          body,
-          badge(e.icon()),
-          e.name(),
-          date + " · " + statusText(e.status()),
-          icon(R.drawable.ic_chevron_right, GRAY, 12),
-          () -> {
-            String stamp =
-                Instant.ofEpochMilli(e.stamp())
-                    .atZone(ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"));
-            new AlertDialog.Builder(this)
-                .setTitle(e.name())
-                .setMessage(
-                    "计划  "
-                        + date
-                        + "\n"
-                        + statusText(e.status())
-                        + "  "
-                        + stamp
-                        + (e.note().isEmpty() ? "" : "\n\n" + e.note()))
-                .setPositiveButton("知道了", null)
-                .show();
-          });
-    }
-    if (entries.size() > limit)
-      put(
-          body,
-          pill(
-              "显示更多",
-              true,
-              () -> {
-                body.removeAllViews();
-                history(entries, limit + 50);
-              }));
-  }
-
-  void statistics() {
-    List<Store.Entry> entries = db.history(0, Habit.key(today.plusDays(1), 0));
-    Set<LocalDate> dates = new HashSet<>();
-    int total = 0;
-    int[] counts = new int[7];
-    for (Store.Entry e : entries)
-      if (e.status() == Store.DONE) {
-        LocalDate day = Habit.date(e.slot());
-        dates.add(day);
-        total++;
-        int diff = (int) (today.toEpochDay() - day.toEpochDay());
-        if (diff < 7) counts[6 - diff]++;
-      }
-    int streak = 0;
-    LocalDate d = dates.contains(today) ? today : today.minusDays(1);
-    while (dates.contains(d)) {
-      streak++;
-      d = d.minusDays(1);
-    }
-    LinearLayout summary = put(body, row());
-    surface(summary, 24);
-    pad(summary, 10, 22);
-    String[] labels = {"累计完成", "打卡天数", "连续天数"};
-    int[] values = {total, dates.size(), streak};
-    for (int i = 0; i < 3; i++) {
-      LinearLayout cell = add(summary, column(), 0, W, 1);
-      put(cell, bold(center("" + values[i], 26, INK)));
-      space(cell, 6);
-      put(cell, center(labels[i], 13, GRAY));
-    }
-    section(body, "近 7 天 · 完成次数");
-    LinearLayout chart = add(body, row(), F, 170, 0);
-    surface(chart, 24);
-    pad(chart, 10, 16);
-    int max = 1;
-    for (int n : counts) max = Math.max(max, n);
-    for (int i = 0; i < 7; i++) {
-      LinearLayout col = add(chart, column(), 0, F, 1);
-      col.setGravity(Gravity.CENTER_HORIZONTAL);
-      flex(col);
-      put(col, center("" + counts[i], 13, GRAY));
-      space(col, 6);
-      View bar = add(col, new View(this), 16, 4 + counts[i] * 77 / max, 0);
-      bar.setBackground(shape(counts[i] == 0 ? SOFT : i == 6 ? BLUE : INK, 8, 0));
-      space(col, 8);
-      put(
-          col,
-          center(
-              i == 6 ? "今" : Habit.DAYS[today.minusDays(6 - i).getDayOfWeek().getValue() - 1],
-              13,
-              GRAY));
-    }
-    section(body, "打卡记录");
-    history(entries, 30);
-  }
-
-  void test() {
-    if (!r.nm.areNotificationsEnabled()) {
-      permission();
-      return;
-    }
-    if (r.nm.getNotificationChannel(Reminders.STRONG).getImportance()
-        == NotificationManager.IMPORTANCE_NONE) {
-      toast("加强提醒已关闭，请在通知设置中开启");
-      permission();
-      return;
-    }
-    r.test();
-  }
-
-  void option(int icon, String name, String description, Runnable action) {
-    item(
-        body,
-        icon(icon, INK, 10),
-        name,
-        description,
-        icon(R.drawable.ic_chevron_right, GRAY, 12),
-        action);
-  }
-
-  void timeSetting(String key, String title, int defaultValue) {
-    int m = r.prefs.getInt(key, defaultValue);
-    option(
-        R.drawable.ic_clock_3,
-        title,
-        Habit.clock(m),
-        () ->
-            new TimePickerDialog(
-                    this,
-                    (v, h, min) -> {
-                      r.prefs.edit().putInt(key, h * 60 + min).apply();
-                      r.restore(false);
-                      render();
-                    },
-                    m / 60,
-                    m % 60,
-                    true)
-                .show());
-  }
-
-  void settings() {
-    section(body, "提醒权限");
-    option(
-        R.drawable.ic_bell,
-        "通知与声音",
-        r.nm.areNotificationsEnabled() ? "已允许 · 管理各级铃声和振动" : "未开启 · 点此授权",
-        this::permission);
-    if (Build.VERSION.SDK_INT >= 31)
-      option(
-          R.drawable.ic_alarm_clock,
-          "闹钟和提醒",
-          r.exact() ? "已允许精确定时" : "未开启 · 省电时可能延迟",
-          () -> system(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri())));
-    if (Build.VERSION.SDK_INT >= 34)
-      option(
-          R.drawable.ic_lock,
-          "全屏闹钟",
-          r.fullscreen() ? "已允许 · 仅对开启闹钟的习惯生效" : "未允许 · 将使用通知",
-          () ->
-              system(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri())));
-    boolean unrestricted =
-        getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-    option(
-        R.drawable.ic_shield_check,
-        "后台运行",
-        unrestricted ? "电池优化已豁免" : "若经常延迟，可检查电池和自启动设置",
-        () -> system(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri())));
-    option(R.drawable.ic_bell_ring, "发送测试通知", "立即检查加强提醒", this::test);
-    section(body, "提醒偏好");
-    int delay = r.prefs.getInt("delay", 5);
-    option(
-        R.drawable.ic_timer,
-        "稍后提醒",
-        delay + " 分钟 · 每次最多延后 3 次",
-        () -> {
-          int[] times = {5, 10, 15, 30};
-          new AlertDialog.Builder(this)
-              .setTitle("稍后提醒")
-              .setItems(
-                  new String[] {"5 分钟", "10 分钟", "15 分钟", "30 分钟"},
-                  (d, i) -> {
-                    r.prefs.edit().putInt("delay", times[i]).apply();
-                    render();
-                  })
-              .show();
-        });
-    Switch quiet = new Switch(this);
-    quiet.setChecked(r.prefs.getBoolean("quiet", false));
-    quiet.setContentDescription("安静时段");
-    item(body, icon(R.drawable.ic_moon, INK, 10), "安静时段", "只发静默通知，暂停全屏和闹铃", quiet, quiet::toggle);
-    quiet.setOnCheckedChangeListener(
-        (v, on) -> {
-          r.prefs.edit().putBoolean("quiet", on).apply();
-          r.restore(false);
-          render();
-        });
-    if (quiet.isChecked()) {
-      timeSetting("start", "开始时间", 1320);
-      timeSetting("end", "结束时间", 420);
-      hint(body, "开始和结束相同时，全天保持安静。");
-    }
-    section(body, "关于 habbitReminder");
-    hint(
-        body,
-        "习惯、题图和日记仅存储在本机，卸载后清除。语音搜索由手机的语音服务处理。\n\n锁屏弹出、铃声和到达时间受系统权限、勿扰模式和厂商省电策略影响。强行停止后请重新打开应用。");
+    if (standalone) flex(body);
   }
 }

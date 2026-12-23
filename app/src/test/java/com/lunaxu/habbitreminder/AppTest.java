@@ -21,20 +21,21 @@ public class AppTest {
   @Before
   public void setup() {
     app = RuntimeEnvironment.getApplication();
-    r = new Reminders(app);
+    r = TestData.reset(app);
   }
 
   @Test
-  public void mainScreensAndDrawer() {
+  public void mainScreensAndSearch() {
     MainActivity main = Robolectric.buildActivity(MainActivity.class).setup().get();
     for (int i = 0; i < 4; i++) {
       main.go(i);
       assertTrue(main.body.getChildCount() > 0);
     }
-    main.drawer();
     main.go(0);
+    main.toggleSearch(true);
     main.search.setText("喝");
     main.search.setText("");
+    main.toggleSearch(false);
     main.selected = main.today.minusDays(1);
     main.render();
   }

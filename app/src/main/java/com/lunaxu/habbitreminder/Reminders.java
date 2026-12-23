@@ -198,6 +198,34 @@ final class Reminders {
     return true;
   }
 
+  boolean canReopen(Store.Entry e) {
+    if (e == null || e.status() == Store.MISSED || !Habit.date(e.slot()).equals(LocalDate.now()))
+      return false;
+    Habit h = db.find(e.id());
+    return h != null
+        && h.enabled
+        && h.on(LocalDate.now())
+        && h.times.contains((int) (e.slot() % 1440));
+  }
+
+  boolean reopen(Store.Entry e) {
+    if (!canReopen(e) || !db.undo(e)) return false;
+    Habit h = db.find(e.id());
+    // Undoing an early check-in restores its alarm. Never displace an earlier pending reminder.
+    if (h.slot > e.slot()) {
+      long now = System.currentTimeMillis();
+      h.move(e.slot(), zone);
+      if (now >= h.expires(zone)) db.log(h, h.slot, Store.MISSED, "");
+      else {
+        cancel(h);
+        if (h.trigger <= now) h.trigger = Math.min(h.expires(zone), now + 60000L);
+        db.save(h);
+        schedule(h);
+      }
+    }
+    return true;
+  }
+
   private void post(Habit h, long now) {
     if (!nm.areNotificationsEnabled()) return;
     boolean quiet = quiet(now);

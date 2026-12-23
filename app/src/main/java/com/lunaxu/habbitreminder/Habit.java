@@ -24,23 +24,24 @@ final class Habit {
     R.drawable.ic_coffee,
     R.drawable.ic_wind
   };
+  // Small category glyphs distinguish similar tasks. App chrome stays neutral.
   static final int[] COLORS = {
-    0xff1677ed,
-    0xff9250ce,
-    0xffe76524,
-    0xff5659cc,
-    0xff008c83,
-    0xffcb387e,
-    0xff329259,
-    0xffee9510,
-    0xff1677ed,
-    0xffed4f58,
-    0xff049f93,
-    0xffdc3674,
-    0xff8844cb,
-    0xffdf6836,
-    0xffa16b43,
-    0xff138dba
+    0xff347dd6, 0xff8056c5, 0xffd27032, 0xff5e65bc,
+    0xff26816c, 0xffc45478, 0xff388455, 0xffbc7b12,
+    0xff4c7da2, 0xffc75b54, 0xff268587, 0xffbd4f66,
+    0xff9561b5, 0xffb06f30, 0xff94624b, 0xff397f9f
+  };
+  static final int[] MODE_ICONS = {
+    R.drawable.ic_circle_check,
+    R.drawable.ic_list_checks,
+    R.drawable.ic_type,
+    R.drawable.ic_pen_line,
+    R.drawable.ic_timer,
+    R.drawable.ic_calculator,
+    R.drawable.ic_notebook_pen
+  };
+  static final String[] EXAMPLES = {
+    "轻点一次，记录完成", "为问题选出正确答案", "照着指定的文字输入", "在画板上写字或画画", "专心做一件事，结束后确认", "算出一道加法题", "写下感受，收进回顾"
   };
   static final String[] NAMES = {
     "喝一杯水", "睡前阅读", "起身拉伸", "早点睡觉", "学习英语", "手写练习", "记录心情", "早起动脑", "散步", "健康饮食", "按时用药", "关心家人",
@@ -134,11 +135,15 @@ final class Habit {
 
   String repeat() {
     if (days == 127) return "每天";
-    if (days == 31) return "工作日";
+    if (days == 31) return "周一至周五";
     if (days == 96) return "周末";
-    StringBuilder b = new StringBuilder("周");
-    for (int i = 0; i < 7; i++) if ((days & (1 << i)) != 0) b.append(DAYS[i]);
+    StringJoiner b = new StringJoiner("、", "周", "");
+    for (int i = 0; i < 7; i++) if ((days & (1 << i)) != 0) b.add(DAYS[i]);
     return b.toString();
+  }
+
+  String method() {
+    return mode == TIMER ? "专注 " + duration + " 分钟" : MODES[mode];
   }
 
   String schedule() {

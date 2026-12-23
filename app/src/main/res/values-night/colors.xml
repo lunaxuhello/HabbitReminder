@@ -1,0 +1,13 @@
+<resources>
+    <color name="paper">#0D0D0D</color>
+    <color name="panel">#171717</color>
+    <color name="accent">#FAFAFA</color>
+    <color name="ink">#F4F4F4</color>
+    <color name="secondary">#AAAAAA</color>
+    <color name="divider">#2E2E2E</color>
+    <color name="tonal">#303030</color>
+    <color name="soft">#222222</color>
+    <color name="destructive">#FF9994</color>
+    <color name="notice">#FFBF78</color>
+    <color name="notice_surface">#30271D</color>
+</resources>

@@ -1,11 +1,23 @@
 <resources>
     <style name="BaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#FAFAFA</item>
-        <item name="android:colorAccent">#0084D9</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorControlActivated">@color/accent</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#FAFAFA</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:windowAnimationStyle">@style/PageMotion</item>
     </style>
     <style name="AppTheme" parent="BaseTheme"/>
+    <style name="PageMotion" parent="android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/page_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/page_under</item>
+        <item name="android:activityCloseEnterAnimation">@anim/page_return</item>
+        <item name="android:activityCloseExitAnimation">@anim/page_exit</item>
+    </style>
+    <style name="SheetMotion" parent="android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/sheet_exit</item>
+    </style>
     <string name="app_name">habbitReminder</string>
 </resources>

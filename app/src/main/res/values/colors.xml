@@ -1,0 +1,14 @@
+<resources>
+    <color name="launcher_base">#141414</color>
+    <color name="paper">#FFFFFF</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="accent">#121212</color>
+    <color name="ink">#161616</color>
+    <color name="secondary">#696969</color>
+    <color name="divider">#EAEAEA</color>
+    <color name="tonal">#F0F0F0</color>
+    <color name="soft">#F6F6F6</color>
+    <color name="destructive">#BA3936</color>
+    <color name="notice">#985212</color>
+    <color name="notice_surface">#FFF6E9</color>
+</resources>
