@@ -252,11 +252,11 @@ public final class CheckInActivity extends Ui {
           d.equals(LocalDate.now().plusDays(1))
               ? "明天"
               : d.getMonthValue() + "月" + d.getDayOfMonth() + "日";
-      valueRow(group(body), R.drawable.ic_clock_3, "下次提醒", day + "  " + Habit.time(next), null);
+      valueRow(list(body), R.drawable.ic_clock_3, "下次提醒", day + "  " + Habit.time(next), null);
       return;
     }
-    LinearLayout card = group(body);
-    inset(card, 13, 16, 13, 15);
+    LinearLayout card = list(body);
+    inset(card, 0, 16, 0, 15);
     LinearLayout head = put(card, row());
     pad(head, 5, 0);
     add(head, bold(text("当天安排", 16, INK)), 0, W, 1);
@@ -337,7 +337,7 @@ public final class CheckInActivity extends Ui {
           for (int i = 0; i < rows.length; i++) {
             boolean active = i == chosen;
             rows[i].setSelected(active);
-            rows[i].setBackground(shape(active ? WASH : PANEL, 18, active ? ACCENT : LINE));
+            rows[i].setBackground(active ? shape(SOFT, 18, 0) : null);
             symbols[i].setImageResource(active ? R.drawable.ic_circle_check : R.drawable.ic_circle);
             symbols[i].setColorFilter(active ? ACCENT : mix(PANEL, MUTED, .65f));
             texts[i].setTextColor(active ? ACCENT : INK);
@@ -348,7 +348,7 @@ public final class CheckInActivity extends Ui {
       int index = i;
       if (i != 0) space(box, 10);
       rows[i] = put(box, row());
-      pad(rows[i], 16, 15);
+      pad(rows[i], 10, 15);
       rows[i].setMinimumHeight(dp(62));
       symbols[i] = add(rows[i], icon(R.drawable.ic_circle, MUTED, 0), 23, 23, 0);
       space(rows[i], 12);

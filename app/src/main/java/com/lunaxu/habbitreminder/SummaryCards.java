@@ -17,7 +17,8 @@ final class SummaryCards {
       if (i > 0) ui.space(row, compact ? 6 : 9);
       LinearLayout card = ui.add(row, ui.column(), 0, Ui.W, 1);
       boolean active = selected == i && i != 0;
-      card.setBackground(ui.shape((ui.dark ? DARK : LIGHT)[i], 19, active ? ui.INK : 0));
+      int color = (ui.dark ? DARK : LIGHT)[i];
+      card.setBackground(ui.shape(active ? Ui.mix(color, ui.INK, .09f) : color, 19, 0));
       int padding = compact ? 6 : 12;
       ui.pad(card, padding, 13);
       card.setGravity(Gravity.CENTER_VERTICAL);
@@ -27,6 +28,13 @@ final class SummaryCards {
       value.setAutoSizeTextTypeUniformWithConfiguration(12, 29, 1, TypedValue.COMPLEX_UNIT_SP);
       ui.space(card, 4);
       TextView label = ui.put(card, ui.text(labels[i], 13, Ui.mix(ui.INK, ui.PAPER, .18f)));
+      if (active) {
+        ui.bold(label);
+        android.graphics.drawable.Drawable check = ui.getDrawable(R.drawable.ic_check).mutate();
+        check.setBounds(0, 0, ui.dp(14), ui.dp(14));
+        check.setTint(ui.INK);
+        if (!compact) label.setCompoundDrawablesRelative(null, null, check, null);
+      }
       label.setMinHeight(ui.dp(20));
       label.setMaxLines(1);
       label.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP);

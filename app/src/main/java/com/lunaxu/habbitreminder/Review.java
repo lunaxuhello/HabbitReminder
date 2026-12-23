@@ -75,10 +75,10 @@ final class Review {
         -1,
         null);
     m.space(m.body, 14);
-    LinearLayout chart = m.group(m.body);
-    m.inset(chart, 12, 18, 12, 12);
+    LinearLayout chart = m.list(m.body);
+    m.inset(chart, 0, 18, 0, 4);
     LinearLayout head = m.put(chart, m.row());
-    m.pad(head, 6, 0);
+    m.pad(head, 1, 0);
     m.add(head, m.bold(m.text("打卡次数", 16, m.INK)), 0, W, 1);
     DateTimeFormatter fmt = DateTimeFormatter.ofPattern("M.d");
     m.add(
@@ -154,7 +154,7 @@ final class Review {
     int visible = Math.min(past ? entries.size() : limit, entries.size());
     for (int i = 0; i < visible; i++) {
       Store.Entry e = entries.get(i);
-      if (i > 0) m.divider(box, 56);
+
       LinearLayout l = m.put(box, m.row());
       m.pad(l, 1, 13);
       l.setMinimumHeight(m.dp(72));

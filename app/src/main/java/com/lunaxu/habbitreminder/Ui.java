@@ -180,15 +180,6 @@ abstract class Ui extends Activity {
     add(box, new Space(this), 0, 0, 1);
   }
 
-  void divider(LinearLayout box, int offset) {
-    View d = new View(this);
-    d.setBackgroundColor(LINE);
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(F, Math.max(1, dp(.55f)));
-    p.setMarginStart(dp(offset));
-    p.setMarginEnd(dp(16));
-    box.addView(d, p);
-  }
-
   GradientDrawable shape(int bg, int radius, int border) {
     GradientDrawable d = new GradientDrawable();
     d.setColor(bg);
@@ -203,13 +194,6 @@ abstract class Ui extends Activity {
 
   LinearLayout list(LinearLayout parent) {
     return put(parent, column());
-  }
-
-  LinearLayout group(LinearLayout parent) {
-    LinearLayout box = put(parent, column());
-    box.setBackground(shape(PANEL, 20, LINE));
-    box.setClipToOutline(true);
-    return box;
   }
 
   void tap(View v, Runnable action) {
@@ -303,13 +287,13 @@ abstract class Ui extends Activity {
   }
 
   LinearLayout section(LinearLayout box, String title) {
-    space(box, 22);
+    space(box, 23);
     LinearLayout l = put(box, row());
     inset(l, 1, 0, 0, 0);
-    TextView name = add(l, bold(text(title, 16, INK)), 0, W, 1);
+    TextView name = add(l, weight(text(title, 17, INK), 650), 0, W, 1);
     heading(name);
     l.setMinimumHeight(dp(28));
-    space(box, 10);
+    space(box, 6);
     return l;
   }
 
@@ -374,7 +358,8 @@ abstract class Ui extends Activity {
 
   TextView chip(String title, boolean selected, Runnable onTap) {
     TextView t = weight(center(title, 14, selected ? ACCENT : MUTED), selected ? 600 : 450);
-    t.setBackground(shape(selected ? WASH : SOFT, 22, selected ? ACCENT : 0));
+    t.setBackground(shape(selected ? ACCENT : SOFT, 22, 0));
+    if (selected) t.setTextColor(ON_ACCENT);
     t.setSelected(selected);
     t.setMinHeight(dp(44));
     pad(t, 8, 8);
@@ -446,7 +431,7 @@ abstract class Ui extends Activity {
     e.setFilters(new InputFilter[] {new InputFilter.LengthFilter(max)});
     e.setText(value);
     StateListDrawable d = new StateListDrawable();
-    d.addState(new int[] {android.R.attr.state_focused}, shape(PANEL, 15, ACCENT));
+    d.addState(new int[] {android.R.attr.state_focused}, shape(WASH, 15, 0));
     d.addState(new int[] {}, shape(SOFT, 15, 0));
     e.setBackground(d);
     pad(e, 14, 12);
@@ -456,8 +441,8 @@ abstract class Ui extends Activity {
   // These fields sit directly on the page, so their resting fill contrasts with the canvas.
   void inputSurface(EditText e) {
     StateListDrawable field = new StateListDrawable();
-    field.addState(new int[] {android.R.attr.state_focused}, shape(PANEL, 17, ACCENT));
-    field.addState(new int[] {}, shape(PANEL, 17, mix(PANEL, MUTED, .26f)));
+    field.addState(new int[] {android.R.attr.state_focused}, shape(WASH, 17, 0));
+    field.addState(new int[] {}, shape(SOFT, 17, 0));
     e.setBackground(field);
     pad(e, 16, 16);
   }
@@ -500,10 +485,10 @@ abstract class Ui extends Activity {
       LinearLayout box, int glyph, String title, String sub, View end, Runnable action) {
     LinearLayout l = put(box, row());
     l.setMinimumHeight(dp(58));
-    pad(l, 16, sub.isEmpty() ? 5 : 13);
+    pad(l, 2, sub.isEmpty() ? 5 : 13);
     if (glyph != 0) {
-      add(l, icon(glyph, ACCENT, 0), 21, 21, 0);
-      space(l, 12);
+      add(l, icon(glyph, INK, 0), 22, 22, 0);
+      space(l, 16);
     }
     LinearLayout words = add(l, column(), 0, W, 1);
     put(words, weight(text(title, 16, INK), 500));
@@ -535,6 +520,9 @@ abstract class Ui extends Activity {
   void content(LinearLayout holder) {
     scroll = add(holder, new ScrollView(this), F, 0, 1);
     scroll.setVerticalScrollBarEnabled(false);
+    // A short fade only appears where more content continues beyond the viewport.
+    scroll.setVerticalFadingEdgeEnabled(true);
+    scroll.setFadingEdgeLength(dp(14));
     scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     body = column();
     inset(body, gutter(), 0, gutter(), 24);
@@ -556,21 +544,7 @@ abstract class Ui extends Activity {
     return top;
   }
 
-  void seam(LinearLayout holder) {
-    View seam = put(holder, new View(this));
-    seam.getLayoutParams().height = Math.max(1, dp(.6f));
-    seam.setBackgroundColor(LINE);
-    // Hide the separator at the end of a list, so it only divides overlapping surfaces.
-    ScrollView observed = scroll;
-    Runnable update = () -> seam.setAlpha(observed.canScrollVertically(1) ? 1 : 0);
-    observed.setOnScrollChangeListener((v, x, y, oldX, oldY) -> update.run());
-    observed.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> update.run());
-    if (body != null)
-      body.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> update.run());
-  }
-
   LinearLayout footer() {
-    seam(base);
     LinearLayout foot = put(base, column());
     inset(foot, gutter(), 10, gutter(), 14);
     return foot;

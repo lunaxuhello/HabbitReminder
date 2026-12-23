@@ -17,23 +17,22 @@ final class Library {
     if (!m.searching) {
       String[] labels = {"全部", "已暂停", "模板"};
       LinearLayout bar = m.put(m.body, m.row());
-      m.pad(bar, 4, 4);
-      bar.setBackground(m.shape(m.SOFT, 28, 0));
+
       for (int i = 0; i < labels.length; i++) {
         int index = i;
         boolean active = m.filter == i;
         TextView t =
             m.add(
                 bar,
-                m.weight(m.center(labels[i], 14, active ? m.ACCENT : m.MUTED), active ? 600 : 450),
-                0,
+                m.weight(m.center(labels[i], 15, active ? m.ACCENT : m.MUTED), active ? 600 : 450),
                 W,
-                1);
-        m.pad(t, 4, 9);
+                W,
+                0);
+        m.pad(t, m.largeText() ? 12 : 18, 9);
         t.setMinHeight(m.dp(41));
         if (active) {
-          t.setBackground(m.shape(m.ACCENT, 25, 0));
-          t.setTextColor(m.ON_ACCENT);
+          t.setBackground(m.shape(m.WASH, 25, 0));
+          t.setTextColor(m.INK);
         }
         t.setSelected(active);
         m.tap(t, 15, () -> m.selectFilter(index));
@@ -47,7 +46,7 @@ final class Library {
     int visible = 0;
     for (Habit h : m.habits) {
       if ((m.filter == 1 && h.enabled && !m.searching) || !m.matches(h)) continue;
-      if (visible++ > 0) m.space(m.body, 12);
+      visible++;
       card(h);
     }
     if (m.searching) {
@@ -63,8 +62,8 @@ final class Library {
   }
 
   private void card(Habit h) {
-    LinearLayout box = m.group(m.body);
-    m.inset(box, 16, 14, 10, 15);
+    LinearLayout box = m.list(m.body);
+    m.inset(box, 1, 13, 0, 13);
     LinearLayout top = m.put(box, m.row());
     ImageView badge = m.add(top, m.badge(h.icon), 44, 44, 0);
     if (!h.enabled) badge.setAlpha(.58f);
@@ -80,24 +79,11 @@ final class Library {
     ImageView more =
         m.add(top, m.button(R.drawable.ic_ellipsis, h.name + "，更多操作", () -> actions(h)), 48, 48, 0);
     more.setColorFilter(m.MUTED);
-    m.space(box, 11);
-    LinearLayout times = m.put(box, m.row());
-    m.add(
-        times,
-        m.icon(h.enabled ? R.drawable.ic_clock_3 : R.drawable.ic_bell_off, m.MUTED, 3),
-        23,
-        23,
-        0);
-    m.space(times, 6);
+    m.space(words, 5);
     StringJoiner time = new StringJoiner("    ");
     for (int t : h.times) time.add(Habit.clock(t));
     TextView hours =
-        m.add(
-            times,
-            m.weight(m.text(time.toString(), 14, h.enabled ? m.ACCENT : m.MUTED), 500),
-            0,
-            W,
-            1);
+        m.put(words, m.weight(m.text(time.toString(), 14, h.enabled ? m.INK : m.MUTED), 500));
     hours.setLineSpacing(m.dp(5), 1);
     m.tap(box, 22, () -> m.edit(h.id, -1));
   }
@@ -116,7 +102,7 @@ final class Library {
                 m.closeSheet();
                 m.edit(h.id, -1);
               });
-          m.divider(l, 49);
+
           m.option(
               l,
               h.enabled ? R.drawable.ic_pause : R.drawable.ic_play,
@@ -141,7 +127,7 @@ final class Library {
                       }
                     });
               });
-          m.divider(l, 49);
+
           m.option(
               l,
               R.drawable.ic_trash_2,
@@ -174,7 +160,7 @@ final class Library {
       Habit h = Habit.template(i);
       if (!m.matches(h)) continue;
       if (box == null) box = m.list(m.body);
-      if (count++ > 0) m.divider(box, 58);
+      count++;
       LinearLayout item = m.put(box, m.row());
       item.setMinimumHeight(m.dp(72));
       m.pad(item, 1, 12);
@@ -187,7 +173,7 @@ final class Library {
       m.put(label, m.text(time + "  ·  " + h.method(), 13, m.MUTED));
       m.space(item, 6);
       ImageView plus = m.add(item, m.icon(R.drawable.ic_plus, m.ACCENT, 6), 32, 32, 0);
-      plus.setBackground(m.shape(m.SOFT, 28, 0));
+
       m.tap(item, 12, () -> m.edit(0, pos));
       item.setContentDescription("使用" + h.name + "模板，" + time + "，" + h.method());
     }

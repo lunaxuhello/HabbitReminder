@@ -74,8 +74,7 @@ public final class EditorActivity extends Ui {
 
     space(body, 8);
     LinearLayout title = put(body, row());
-    title.setBackground(shape(PANEL, 20, LINE));
-    pad(title, 14, 14);
+    pad(title, 1, 10);
     FrameLayout avatar = add(title, new FrameLayout(this), 54, 54, 0);
     icon = badge(h.icon);
     pad(icon, 12, 12);
@@ -87,8 +86,8 @@ public final class EditorActivity extends Ui {
     tap(avatar, 28, this::icons);
     space(title, 6);
     name = add(title, field(h.name, "输入习惯名称", 48, true), 0, W, 1);
-    name.setTextSize(18);
-    weight(name, 550);
+    name.setTextSize(21);
+    weight(name, 600);
     name.setBackground(null);
     pad(name, 6, 10);
     name.setContentDescription("习惯名称");
@@ -103,17 +102,17 @@ public final class EditorActivity extends Ui {
     TextView plus = add(schedule, action("添加时间", () -> pick(-1)), W, W, 0);
     plus.setMinHeight(dp(36));
     pad(plus, 6, 4);
-    timeBox = group(body);
+    timeBox = list(body);
     times();
     section(body, "打卡内容");
-    modeBox = group(body);
+    modeBox = list(body);
     modes();
     section(body, "提醒设置");
-    levels = group(body);
+    levels = list(body);
     levelOptions();
     if (id != 0) {
       space(body, 16);
-      LinearLayout controls = group(body);
+      LinearLayout controls = list(body);
       Switch on = toggle("启用习惯", h.enabled);
       option(controls, R.drawable.ic_bell, "启用习惯", "暂停后保留打卡记录", on, on::toggle);
       on.setOnCheckedChangeListener((v, checked) -> h.enabled = checked);
@@ -209,7 +208,7 @@ public final class EditorActivity extends Ui {
               FrameLayout cell = add(line, new FrameLayout(this), 0, 66, 1);
               ImageView symbol = badge(k);
               cell.addView(symbol, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
-              if (h.icon == k) cell.setBackground(shape(0, 18, ACCENT));
+              if (h.icon == k) cell.setBackground(shape(WASH, 18, 0));
               cell.setSelected(h.icon == k);
               cell.setContentDescription(Habit.NAMES[k]);
               tap(
@@ -327,12 +326,12 @@ public final class EditorActivity extends Ui {
     clearProblem();
     valueRow(timeBox, R.drawable.ic_repeat_2, "重复", h.repeat(), this::days);
     for (int m : h.times) {
-      divider(timeBox, 49);
+
       LinearLayout row = put(timeBox, row());
-      inset(row, 16, 4, 8, 4);
+      inset(row, 2, 4, 2, 4);
       row.setMinimumHeight(dp(59));
-      add(row, icon(R.drawable.ic_clock_3, ACCENT, 0), 21, 21, 0);
-      space(row, 12);
+      add(row, icon(R.drawable.ic_clock_3, INK, 0), 22, 22, 0);
+      space(row, 16);
       add(row, weight(text(Habit.clock(m), 19, INK), 550), 0, W, 1);
       if (h.times.size() > 1) {
         ImageView remove =
@@ -352,7 +351,6 @@ public final class EditorActivity extends Ui {
         remove.setColorFilter(MUTED);
       } else {
         add(row, chevron(), 19, 19, 0);
-        space(row, 8);
       }
       tap(row, () -> pick(m));
     }
@@ -381,7 +379,6 @@ public final class EditorActivity extends Ui {
                       reveal(details, 4);
                     });
             item.setSelected(i == h.mode);
-            if (i == h.mode) item.setBackground(shape(WASH, 16, 0));
           }
         });
   }
@@ -392,10 +389,9 @@ public final class EditorActivity extends Ui {
     radios.clear();
     answer = prompt = null;
     valueRow(modeBox, Habit.MODE_ICONS[h.mode], "打卡方式", Habit.MODES[h.mode], this::chooseMode);
-    divider(modeBox, 49);
+
     if (h.mode == Habit.TIMER) {
       valueRow(modeBox, R.drawable.ic_clock_3, "专注时长", h.duration + " 分钟", this::duration);
-      divider(modeBox, 49);
     }
     details = put(modeBox, column());
     if (!expanded && h.mode == Habit.QUICK) {
@@ -413,7 +409,7 @@ public final class EditorActivity extends Ui {
           });
       return;
     }
-    inset(details, 14, 10, 14, 12);
+    inset(details, 0, 8, 0, 6);
     String placeholder =
         switch (h.mode) {
           case Habit.CHOICE -> "输入问题，或添加题图";
@@ -577,7 +573,7 @@ public final class EditorActivity extends Ui {
     levels.removeAllViews();
     String desc = h.retries == 0 ? "不重复" : "每 " + h.interval + " 分钟，最多 " + h.retries + " 次";
     valueRow(levels, R.drawable.ic_bell_ring, "未打卡时", desc, this::retries);
-    divider(levels, 49);
+
     Switch alarm = toggle("闹钟模式", h.alarm);
     String when = h.retries == 0 ? "到点时" : "最后一次提醒时";
     String info = when + "使用闹铃，并尝试在锁屏显示";

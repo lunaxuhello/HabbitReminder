@@ -70,7 +70,7 @@ public final class MainActivity extends Ui {
     }
     page = add(base, column(), F, 0, 1);
     nav = put(base, row());
-    nav.setBackgroundColor(PANEL);
+    nav.setBackgroundColor(PAPER);
     pad(nav, 8, 7);
     nav.setMinimumHeight(dp(72));
   }
@@ -260,7 +260,6 @@ public final class MainActivity extends Ui {
     if (searching) searchBar();
     else toolbar();
     content(page);
-    seam(page);
     if (!searching && tab == 0 && statusFilter != 0) handleBack(() -> filterToday(0));
     else if (!searching && tab == 0 && !selected.equals(today)) handleBack(() -> select(today));
     else if (searching) handleBack(() -> toggleSearch(false));

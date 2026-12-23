@@ -235,7 +235,7 @@ final class TodayPage {
     m.space(m.body, 4);
     LinearLayout box = m.list(m.body);
     for (int i = 0; i < list.size(); i++) {
-      if (i != 0) m.divider(box, 58);
+
       task(box, list.get(i));
     }
   }
