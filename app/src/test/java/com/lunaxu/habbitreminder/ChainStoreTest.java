@@ -59,6 +59,25 @@ public class ChainStoreTest {
   }
 
   @Test
+  public void upgradingFromVersionTwoDefaultsLegacyChainsToKeepCounting() {
+    try (SQLiteDatabase sql = SQLiteDatabase.create(null)) {
+      sql.execSQL(
+          "CREATE TABLE chains(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,icon INTEGER,"
+              + "goal TEXT,minutes INTEGER,ritual TEXT,windowMinutes INTEGER,camera INTEGER,"
+              + "archived INTEGER DEFAULT 0,cue TEXT DEFAULT '')");
+      sql.execSQL(
+          "INSERT INTO chains(name,icon,goal,minutes,ritual,windowMinutes,camera,archived,cue)"
+              + " VALUES('旧链',1,'',25,'',0,0,0,'')");
+      Store.get(RuntimeEnvironment.getApplication()).onUpgrade(sql, 2, 3);
+      try (Cursor c = sql.rawQuery("SELECT name,stopAtEnd FROM chains", null)) {
+        assertTrue(c.moveToFirst());
+        assertEquals("旧链", c.getString(0));
+        assertEquals(0, c.getInt(1));
+      }
+    }
+  }
+
+  @Test
   public void reloadingRestoresTheOnlySessionAndRejectsStaleTransitions() {
     Session first = begin(false, 0);
     assertEquals(first, new ChainStore(Store.get(RuntimeEnvironment.getApplication())).session());
@@ -121,6 +140,43 @@ public class ChainStoreTest {
     assertEquals("临时会议", store.rules(id, true).get(0));
     assertTrue(store.finish(begin(true, 3500000), false, at(4500000), ""));
     assertEquals(new Stats(1, 1, 1, 0, 25, 0, 1, 1), chain().stats());
+  }
+
+  @Test
+  public void chainsKeepCountingPastTheDeadlineUntilStopAtEndIsEnabled() {
+    assertFalse(chain().plan().stopAtEnd());
+    Session s = begin(false, 0);
+    assertFalse(store.finish(s, true, at(1499999), ""));
+    Moment late = at(1590000);
+    assertEquals(0, s.remaining(late));
+    assertEquals(90000, s.overtime(late));
+    assertTrue(store.finish(s, true, late, ""));
+    assertEquals(27, store.history(id, null, 1).get(0).minutes());
+    assertEquals(27, chain().stats().minutes());
+
+    Plan stopped = new Plan("写作", 5, "写两页", 25, "", 15, true);
+    assertEquals(id, store.save(id, stopped));
+    assertTrue(chain().plan().stopAtEnd());
+    Session second = begin(false, 2000000);
+    Moment after = at(2000000 + 1500000 + 90000);
+    assertEquals(0, second.remaining(after));
+    assertTrue(store.finish(second, true, after, ""));
+    assertEquals(25, store.history(id, null, 1).get(0).minutes());
+    assertEquals(52, chain().stats().minutes());
+  }
+
+  @Test
+  public void aPrecedentAfterTheDeadlineDoesNotResetTheOvertime() {
+    Session s = begin(false, 0);
+    Moment late = at(1600000);
+    assertTrue(store.allow(s, "孩子醒了", late));
+    Session after = store.session();
+    assertFalse(after.paused());
+    assertEquals(0, after.remaining(late));
+    assertEquals(100000, after.overtime(late));
+    assertEquals("孩子醒了", after.exceptions());
+    assertTrue(store.finish(after, true, late, ""));
+    assertEquals(27, store.history(id, null, 1).get(0).minutes());
   }
 
   @Test

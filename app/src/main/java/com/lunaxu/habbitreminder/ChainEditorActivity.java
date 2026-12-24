@@ -11,7 +11,7 @@ public final class ChainEditorActivity extends FormActivity {
   private int icon, minutes, window;
   private boolean committed;
   private EditText goal, ritual;
-  private Switch booking, ceremony;
+  private Switch booking, ceremony, stopAtEnd;
   private LinearLayout timeBox, windowBox;
   private TextView problem;
 
@@ -77,6 +77,15 @@ public final class ChainEditorActivity extends FormActivity {
     booking.setOnCheckedChangeListener((v, on) -> reservation());
     reservation();
 
+    stopAtEnd = toggle("时间截止即停", draft.stopAtEnd());
+    option(
+        body,
+        R.drawable.ic_timer,
+        "时间截止即停",
+        "开启后到点停止计时；关闭（默认）时到点继续计时，直到你确认完成",
+        stopAtEnd,
+        stopAtEnd::toggle);
+
     LinearLayout bottom = footer();
     problem = put(bottom, text("", 14, RED));
     problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -134,7 +143,8 @@ public final class ChainEditorActivity extends FormActivity {
         goal.getText().toString().trim(),
         minutes,
         ceremony.isChecked() ? ritual.getText().toString().trim() : "",
-        booking.isChecked() ? window : 0);
+        booking.isChecked() ? window : 0,
+        stopAtEnd.isChecked());
   }
 
   private void clearProblem() {

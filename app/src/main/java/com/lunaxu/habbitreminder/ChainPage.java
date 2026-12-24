@@ -109,7 +109,7 @@ final class ChainPage {
                   label + " " + p.name(),
                   () -> {
                     if (active) ChainActivity.open(m, c.id());
-                    else ChainActivity.begin(m, c, 0);
+                    else askStart(c);
                   }),
               48,
               48,
@@ -134,6 +134,18 @@ final class ChainPage {
       }
     }
     m.tap(row, () -> ChainActivity.open(m, c.id()));
+  }
+
+  /** The list play button asks before committing; the ritual, if set, is part of that prompt. */
+  private void askStart(Chain c) {
+    if (m.db.chains.session() != null) {
+      ChainActivity.begin(m, c, 0);
+      return;
+    }
+    Chain.Plan p = c.plan();
+    String message = p.name() + "  ·  " + p.minutes() + " 分钟";
+    if (!p.ritual().isEmpty()) message += "\n开始仪式：" + p.ritual();
+    m.confirm("开始专注？", message, "开始专注", () -> ChainActivity.start(m, c, 0, false));
   }
 
   private void firstUse() {
@@ -173,12 +185,12 @@ final class ChainPage {
     ui.sheet(
         "链条怎么玩",
         box -> {
-          ui.option(box, R.drawable.ic_link, "一次专注，一环", "选一件事和一段时间。完成后确认接环，隔多久再开始都可以。", null, null);
+          ui.option(box, R.drawable.ic_link, "一次专注，一环", "选一件事和一段时间。完成后确认接环，隔多久再开始都可以。默认到点后继续计时，可在编辑时打开「时间截止即停」。", null, null);
           ui.option(
               box,
               R.drawable.ic_camera,
               "快门也能开始计时",
-              "点播放键直接开始；进入链条后点「拍照开始」，或在列表长按播放键，按下快门就开始专注。带时间水印的照片可以直接分享。",
+              "点播放键会先确认再开始；进入链条后点「拍照开始」，或在列表长按播放键，按下快门就开始专注。带时间水印的照片可以直接分享。",
               null,
               null);
           ui.option(

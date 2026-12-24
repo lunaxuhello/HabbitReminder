@@ -78,6 +78,7 @@ public class ChainInteractionTest {
     click(editor.root, "创建链条");
     Chain c = store.all().get(0);
     assertEquals(new Chain.Plan("晨读", 6, "", 45, "开灯", 15), c.plan());
+    assertFalse(c.plan().stopAtEnd());
     assertNull(store.session());
     home.refresh(false);
     View play = named(home.body, "开始专注 晨读");
@@ -132,8 +133,16 @@ public class ChainInteractionTest {
       assertEquals(CaptureActivity.class.getName(), capture.getComponent().getClassName());
       assertNull(store.session());
     }
+    // A tap asks first. Cancelling leaves nothing running.
+    click(m.body, "开始专注 写作");
+    assertNotNull(dialog());
+    assertNotNull(named(dialog(), "写作  ·  15 分钟"));
+    assertNull(store.session());
+    click(dialog(), "取消");
+    assertNull(store.session());
     // The chain previously saved as photo-only now also accepts an ordinary tap start.
     click(m.body, "开始专注 写作");
+    click(dialog(), "开始专注");
     assertNotNull(store.session());
     assertEquals(photoOnly, store.session().chainId());
     assertEquals("", store.session().photo());
@@ -145,6 +154,7 @@ public class ChainInteractionTest {
     MainActivity m = home();
     click(m.nav, "链条");
     click(m.body, "开始专注 沉浸阅读");
+    click(dialog(), "开始专注");
     assertEquals(id, store.session().chainId());
     assertFalse(store.session().booking());
     ChainActivity screen = page(id);
@@ -261,5 +271,75 @@ public class ChainInteractionTest {
     assertEquals(1, store.find(id).stats().reserved());
     assertFalse(store.session().booking());
     assertEquals("photo.jpg", store.session().photo());
+  }
+
+  private static TextView textStartingWith(View v, String prefix) {
+    if (v instanceof TextView t && t.getText().toString().startsWith(prefix)) return t;
+    if (v instanceof ViewGroup g)
+      for (int i = 0; i < g.getChildCount(); i++) {
+        TextView found = textStartingWith(g.getChildAt(i), prefix);
+        if (found != null) return found;
+      }
+    return null;
+  }
+
+  @Test
+  public void theEditorOffersStopAtEndOffByDefaultAndPersistsIt() {
+    MainActivity home = home();
+    click(home.nav, "链条");
+    click(home.nav, "新建链条");
+    Intent create = Shadows.shadowOf(home).getNextStartedActivity();
+    var controller = Robolectric.buildActivity(ChainEditorActivity.class, create).setup();
+    ChainEditorActivity editor = controller.get();
+    assertNotNull(named(editor.root, "时间截止即停"));
+    editor.name.setText("写作");
+    click(editor.root, "时间截止即停");
+    controller.recreate();
+    editor = controller.get();
+    click(editor.root, "创建链条");
+    Chain c = store.all().get(0);
+    assertTrue(c.plan().stopAtEnd());
+    var edit =
+        Robolectric.buildActivity(
+                ChainEditorActivity.class, ChainEditorActivity.intent(app, c.id(), -1))
+            .setup();
+    assertNotNull(named(edit.get().root, "时间截止即停"));
+    click(edit.get().root, "时间截止即停");
+    click(edit.get().root, "保存修改");
+    assertFalse(store.find(c.id()).plan().stopAtEnd());
+  }
+
+  @Test
+  public void afterTheDeadlineTheTimerKeepsCountingUntilConfirmed() {
+    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 0));
+    Chain.Moment now = Chain.Moment.now(app);
+    Chain.Moment start = new Chain.Moment(now.wall() - 1560000, 0, now.boot() - 1);
+    assertTrue(store.start(store.find(id), false, 0, start, ""));
+    ChainActivity screen = page(id);
+    assertNotNull(named(screen.root, "继续计时中"));
+    assertNotNull(named(screen.root, "已到专注时长，计时仍在继续"));
+    assertNotNull(textStartingWith(screen.root, "+01:0"));
+    assertNotNull(textStartingWith(home().root, "继续计时中  +01:0"));
+    long over = store.session().overtime(Chain.Moment.now(app));
+    int expected = (int) ((25 * 60000L + over + 30000L) / 60000L);
+    click(screen.root, "确认完成  ·  接上 #1");
+    assertEquals(1, store.find(id).stats().streak());
+    assertEquals(expected, store.find(id).stats().minutes());
+    assertNull(store.session());
+  }
+
+  @Test
+  public void stopAtEndStopsTheClockAtTheDeadline() {
+    long id = store.save(0, new Chain.Plan("自习", 1, "", 25, "", 0, true));
+    Chain.Moment now = Chain.Moment.now(app);
+    Chain.Moment start = new Chain.Moment(now.wall() - 1560000, 0, now.boot() - 1);
+    assertTrue(store.start(store.find(id), false, 0, start, ""));
+    ChainActivity screen = page(id);
+    assertNotNull(named(screen.root, "待确认完成"));
+    assertNotNull(named(screen.root, "00:00"));
+    assertNull(textStartingWith(screen.root, "+"));
+    click(screen.root, "确认完成  ·  接上 #1");
+    assertEquals(1, store.find(id).stats().streak());
+    assertEquals(25, store.find(id).stats().minutes());
   }
 }

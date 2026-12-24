@@ -10,9 +10,23 @@ import java.util.Locale;
 record Chain(long id, Plan plan, boolean archived, String next, Stats stats) {
   static final int LINK = 1, BREAK = 2, KEPT = 3, MISSED = 4, EXCUSED = 5;
 
-  /** Every chain can be started by a tap or by the camera shutter. */
-  record Plan(String name, int icon, String goal, int minutes, String ritual, int window)
+  /**
+   * Every chain can be started by a tap or by the camera shutter. By default the clock keeps
+   * running past the chosen duration until the user confirms; stopAtEnd restores a hard deadline.
+   */
+  record Plan(
+      String name,
+      int icon,
+      String goal,
+      int minutes,
+      String ritual,
+      int window,
+      boolean stopAtEnd)
       implements Serializable {
+    Plan(String name, int icon, String goal, int minutes, String ritual, int window) {
+      this(name, icon, goal, minutes, ritual, window, false);
+    }
+
     boolean valid() {
       return !name.trim().isEmpty()
           && name.length() <= 48
@@ -89,10 +103,16 @@ record Chain(long id, Plan plan, boolean archived, String next, Stats stats) {
       return paused ? budget : Math.max(0, budget - now.since(anchor));
     }
 
-    String status(Moment now) {
-      return paused
-          ? "判例暂停"
-          : remaining(now) > 0 ? booking ? "预约中" : "专注中" : booking ? "预约已超时" : "待确认完成";
+    /** Time focused after the planned budget. Paused and booking sessions never overrun. */
+    long overtime(Moment now) {
+      return paused ? 0 : Math.max(0, now.since(anchor) - budget);
+    }
+
+    String status(Moment now, boolean stopAtEnd) {
+      if (paused) return "判例暂停";
+      if (remaining(now) > 0) return booking ? "预约中" : "专注中";
+      if (booking) return "预约已超时";
+      return stopAtEnd ? "待确认完成" : "继续计时中";
     }
   }
 
