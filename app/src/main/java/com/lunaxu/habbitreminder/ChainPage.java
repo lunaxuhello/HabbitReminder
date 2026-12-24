@@ -4,6 +4,7 @@ import static com.lunaxu.habbitreminder.Ui.*;
 
 import android.view.*;
 import android.widget.*;
+import androidx.core.view.ViewCompat;
 import java.util.*;
 
 final class ChainPage {
@@ -98,9 +99,8 @@ final class ChainPage {
     m.space(row, 12);
     if (c.archived()) m.add(row, m.chevron(), 22, 22, 0);
     else {
-      int icon =
-          active ? R.drawable.ic_timer : p.camera() ? R.drawable.ic_camera : R.drawable.ic_play;
-      String label = active ? "返回计时" : p.camera() ? "拍照开始" : "开始专注";
+      int icon = active ? R.drawable.ic_timer : R.drawable.ic_play;
+      String label = active ? "返回计时" : "开始专注";
       ImageView start =
           m.add(
               row,
@@ -109,7 +109,7 @@ final class ChainPage {
                   label + " " + p.name(),
                   () -> {
                     if (active) ChainActivity.open(m, c.id());
-                    else ChainActivity.begin(m, c, 0);
+                    else askStart(c);
                   }),
               48,
               48,
@@ -117,8 +117,35 @@ final class ChainPage {
       m.pad(start, 13, 13);
       start.setBackground(m.shape(active ? m.WASH : m.ACCENT, 25, 0));
       start.setColorFilter(active ? m.INK : m.ON_ACCENT);
+      if (!active) {
+        // The list always starts by a tap. Holding the play button is the shutter shortcut.
+        start.setOnLongClickListener(
+            v -> {
+              ChainActivity.begin(m, c, 0, true);
+              return true;
+            });
+        ViewCompat.addAccessibilityAction(
+            start,
+            "拍照开始",
+            (view, command) -> {
+              ChainActivity.begin(m, c, 0, true);
+              return true;
+            });
+      }
     }
     m.tap(row, () -> ChainActivity.open(m, c.id()));
+  }
+
+  /** The list play button asks before committing; the ritual, if set, is part of that prompt. */
+  private void askStart(Chain c) {
+    if (m.db.chains.session() != null) {
+      ChainActivity.begin(m, c, 0);
+      return;
+    }
+    Chain.Plan p = c.plan();
+    String message = p.name() + "  ·  " + p.minutes() + " 分钟";
+    if (!p.ritual().isEmpty()) message += "\n开始仪式：" + p.ritual();
+    m.confirm("开始专注？", message, "开始专注", () -> ChainActivity.start(m, c, 0, false));
   }
 
   private void firstUse() {
@@ -158,12 +185,12 @@ final class ChainPage {
     ui.sheet(
         "链条怎么玩",
         box -> {
-          ui.option(box, R.drawable.ic_link, "一次专注，一环", "选一件事和一段时间。完成后确认接环，隔多久再开始都可以。", null, null);
+          ui.option(box, R.drawable.ic_link, "一次专注，一环", "选一件事和一段时间。完成后确认接环，隔多久再开始都可以。默认到点后继续计时，可在编辑时打开「时间截止即停」。", null, null);
           ui.option(
               box,
               R.drawable.ic_camera,
               "快门也能开始计时",
-              "选择「拍照开始」，按下快门就开始专注。带时间水印的照片可以直接分享。",
+              "点播放键会先确认再开始；进入链条后点「拍照开始」，或在列表长按播放键，按下快门就开始专注。带时间水印的照片可以直接分享。",
               null,
               null);
           ui.option(

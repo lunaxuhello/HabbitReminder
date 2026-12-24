@@ -25,6 +25,7 @@ public final class MainActivity extends Ui {
   private LinearLayout timerBar;
   private TextView timerValue;
   private Chain.Session active;
+  private Chain activeChain;
   LocalDate selected = LocalDate.now(), today = selected;
   final int[] positions = new int[5];
   List<Habit> habits;
@@ -344,10 +345,11 @@ public final class MainActivity extends Ui {
 
   private void sessionBar() {
     active = db.chains.session();
+    activeChain = active == null ? null : db.chains.find(active.chainId());
     timerBar.removeAllViews();
     timerBar.setVisibility(active == null ? View.GONE : View.VISIBLE);
     if (active == null) return;
-    Chain chain = db.chains.find(active.chainId());
+    Chain chain = activeChain;
     pad(timerBar, gutter(), 3);
     LinearLayout bar = add(timerBar, row(), F, W, 0);
     surface(bar, 18);
@@ -365,14 +367,20 @@ public final class MainActivity extends Ui {
   }
 
   private void tickSession() {
-    if (active == null) return;
+    if (active == null || activeChain == null) return;
     Chain.Moment now = Chain.Moment.now(this);
     long left = active.remaining(now);
-    String status = active.status(now);
-    String value =
-        left == 0 || active.paused()
-            ? status
-            : (largeText() || widthDp() < 360 ? "" : status + "  ") + Chain.clock(left);
+    boolean stopAtEnd = activeChain.plan().stopAtEnd();
+    String status = active.status(now, stopAtEnd);
+    boolean compact = largeText() || widthDp() < 360;
+    String value;
+    if (left > 0 && !active.paused()) {
+      value = (compact ? "" : status + "  ") + Chain.clock(left);
+    } else if (left == 0 && !active.booking() && !active.paused() && !stopAtEnd) {
+      value = (compact ? "" : status + "  ") + "+" + Chain.clock(active.overtime(now));
+    } else {
+      value = status;
+    }
     timerValue.setText(value);
   }
 

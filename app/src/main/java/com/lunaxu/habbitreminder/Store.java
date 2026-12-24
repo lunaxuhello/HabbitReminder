@@ -20,7 +20,7 @@ final class Store extends SQLiteOpenHelper {
   }
 
   private Store(Context c) {
-    super(c, "habits.db", null, 2);
+    super(c, "habits.db", null, 3);
   }
 
   @Override
@@ -40,6 +40,8 @@ final class Store extends SQLiteOpenHelper {
   @Override
   public void onUpgrade(SQLiteDatabase db, int old, int current) {
     if (old < 2) ChainStore.create(db);
+    // v3 adds the per-chain "时间截止即停" option. Existing chains default to continuing on time.
+    if (old < 3 && old >= 2) ChainStore.addStopAtEnd(db);
   }
 
   void save(Habit h) {

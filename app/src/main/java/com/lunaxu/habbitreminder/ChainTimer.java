@@ -42,6 +42,8 @@ final class ChainTimer {
     Chain c = r.db.chains.find(session.chainId());
     if (c == null) return;
     boolean alert = left == 0 || warn;
+    boolean counting =
+        left == 0 && !session.booking() && !session.paused() && !c.plan().stopAtEnd();
     r.nm.cancel(alert ? RUNNING : ALERT);
     String key = warn ? "chain.warned" : "chain.ended";
     if (alert && r.prefs.getLong(key, 0) == session.id()) return;
@@ -60,7 +62,9 @@ final class ChainTimer {
         session.paused()
             ? "计时已暂停，点此继续专注"
             : left == 0
-                ? session.booking() ? "预约已超时，点此处理" : "时间到，点此确认接环"
+                ? session.booking()
+                    ? "预约已超时，点此处理"
+                    : counting ? "时间到，计时仍在继续，点此确认接环" : "时间到，点此确认接环"
                 : warn ? "预约快到时了，点此开始专注" : session.booking() ? "点此开始专注" : "专注中，点此返回";
     Notification.Builder note =
         new Notification.Builder(r.c, channel)
@@ -71,14 +75,19 @@ final class ChainTimer {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setOnlyAlertOnce(!alert)
-            .setOngoing(left > 0 && !session.paused())
-            .setAutoCancel(alert || session.paused());
+            .setOngoing((left > 0 && !session.paused()) || counting)
+            .setAutoCancel(!counting && (alert || session.paused()));
     if (left > 0 && !session.paused())
       note.setWhen(now.wall() + left)
           .setShowWhen(true)
           .setUsesChronometer(true)
           .setChronometerCountDown(true)
           .setTimeoutAfter(left + 1000);
+    else if (counting)
+      note.setWhen(now.wall() - session.overtime(now))
+          .setShowWhen(true)
+          .setUsesChronometer(true)
+          .setChronometerCountDown(false);
     try {
       r.nm.notify(alert ? ALERT : RUNNING, note.build());
       if (alert) r.prefs.edit().putLong(key, session.id()).apply();

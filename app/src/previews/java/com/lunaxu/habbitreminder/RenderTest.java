@@ -105,7 +105,7 @@ public class RenderTest {
     save(a, "chain-empty");
     ChainStore store = a.db.chains;
     long writing = store.save(0, Chain.example(2));
-    long reading = store.save(0, new Chain.Plan("图书馆自习", 1, "读完这一章，整理笔记。", 25, "", 0, false));
+    long reading = store.save(0, new Chain.Plan("图书馆自习", 1, "读完这一章，整理笔记。", 25, "", 0));
     long work = store.save(0, Chain.example(0));
     long[] ids = {writing, work, reading};
     long at = System.currentTimeMillis() - 6 * 86400000L;
@@ -125,7 +125,6 @@ public class RenderTest {
       }
       at += 80000000L;
     }
-    store.save(reading, new Chain.Plan("图书馆自习", 1, "读完这一章，整理笔记。", 25, "", 0, true));
     save(main(1), "chains");
     save(
         Robolectric.buildActivity(

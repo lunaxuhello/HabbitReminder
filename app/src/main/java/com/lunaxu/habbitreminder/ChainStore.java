@@ -18,10 +18,12 @@ final class ChainStore {
   }
 
   static void create(SQLiteDatabase sql) {
+    // "camera" was the v2 start-mode choice. It stays in the table so existing installations
+    // upgrade without a migration, but every chain now supports both tap and shutter starts.
     sql.execSQL(
         "CREATE TABLE chains(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,icon INTEGER,"
             + "goal TEXT,minutes INTEGER,ritual TEXT,windowMinutes INTEGER,camera INTEGER,"
-            + "archived INTEGER DEFAULT 0,cue TEXT DEFAULT '')");
+            + "archived INTEGER DEFAULT 0,cue TEXT DEFAULT '',stopAtEnd INTEGER DEFAULT 0)");
     sql.execSQL(
         "CREATE TABLE chain_events(id INTEGER PRIMARY KEY AUTOINCREMENT,chainId INTEGER,"
             + "kind INTEGER,name TEXT,icon INTEGER,started INTEGER,stamp INTEGER,number INTEGER,"
@@ -38,6 +40,11 @@ final class ChainStore {
             + " INTEGER,started INTEGER,wall INTEGER,elapsed INTEGER,boot INTEGER,budget"
             + " INTEGER,paused INTEGER DEFAULT 0,exceptions TEXT DEFAULT '',photo TEXT,singleton"
             + " INTEGER NOT NULL UNIQUE DEFAULT 1 CHECK(singleton=1))");
+  }
+
+  /** v3: existing chains keep counting after the deadline until the user turns the option on. */
+  static void addStopAtEnd(SQLiteDatabase sql) {
+    sql.execSQL("ALTER TABLE chains ADD COLUMN stopAtEnd INTEGER DEFAULT 0");
   }
 
   private SQLiteDatabase sql() {
@@ -85,18 +92,18 @@ final class ChainStore {
             c.getInt(4),
             c.getString(5),
             c.getInt(6),
-            c.getInt(7) != 0),
+            c.getInt(10) != 0),
         c.getInt(8) != 0,
         c.getString(9),
         new Stats(
-            c.getInt(10),
             c.getInt(11),
             c.getInt(12),
             c.getInt(13),
             c.getInt(14),
             c.getInt(15),
             c.getInt(16),
-            c.getInt(17)));
+            c.getInt(17),
+            c.getInt(18)));
   }
 
   Chain find(long id) {
@@ -123,7 +130,7 @@ final class ChainStore {
     v.put("minutes", plan.minutes());
     v.put("ritual", plan.ritual());
     v.put("windowMinutes", plan.window());
-    v.put("camera", plan.camera());
+    v.put("stopAtEnd", plan.stopAtEnd() ? 1 : 0);
     if (id == 0) {
       long created = sql().insertOrThrow("chains", null, v);
       db.revision++;
@@ -201,8 +208,8 @@ final class ChainStore {
         () -> {
           if (!expected.equals(find(expected.id())) || expected.archived()) return false;
           Plan plan = expected.plan();
-          if (booking && plan.window() == 0 || (!booking && plan.camera()) != !photo.isEmpty())
-            return false;
+          // A tap start has no photo and a shutter start carries one; both work for every chain.
+          if (booking && (plan.window() == 0 || !photo.isEmpty())) return false;
           Session old = session();
           if (old == null) {
             if (reservationId != 0) return false;
@@ -240,7 +247,11 @@ final class ChainStore {
     v.put("started", s.started());
     v.put("stamp", now.wall());
     v.put("number", number);
-    v.put("minutes", s.booking() ? chain.plan().window() : chain.plan().minutes());
+    v.put(
+        "minutes",
+        kind == LINK
+            ? focusedMinutes(chain, s, now)
+            : s.booking() ? chain.plan().window() : chain.plan().minutes());
     v.put("exceptions", exceptions);
     v.put("note", note);
     v.put("photo", s.photo());
@@ -251,6 +262,15 @@ final class ChainStore {
       cue.put("cue", note);
       sql().update("chains", cue, "id=?", args(chain.id()));
     }
+  }
+
+  /** Whole focused minutes; overtime counts unless the chain stops at its deadline. */
+  static int focusedMinutes(Chain chain, Session s, Moment now) {
+    if (s.booking()) return chain.plan().window();
+    int planned = chain.plan().minutes();
+    if (chain.plan().stopAtEnd()) return planned;
+    long focused = planned * 60000L + s.overtime(now);
+    return Math.max(planned, (int) ((focused + 30000L) / 60000L));
   }
 
   boolean finish(Session s, boolean completed, Moment now, String note) {
@@ -296,8 +316,13 @@ final class ChainStore {
             record(find(s.chainId()), s, EXCUSED, now, rule, "");
           } else {
             long left = s.remaining(now);
-            ContentValues v = time(now, left);
-            v.put("paused", left > 0);
+            // Past the deadline there is nothing left to pause; keep the running clock untouched
+            // so the overtime already counted is not reset.
+            ContentValues v = new ContentValues();
+            if (left > 0) {
+              v = time(now, left);
+              v.put("paused", true);
+            }
             v.put("exceptions", (s.exceptions().isEmpty() ? "" : s.exceptions() + "\n") + rule);
             sql().update("chain_session", v, "id=?", args(s.id()));
           }
